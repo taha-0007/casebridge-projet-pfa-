@@ -56,7 +56,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/utilisateurs/**").hasRole("ADMIN")
                         // US-02 : journal d'audit
                         .requestMatchers("/api/audit/**").hasRole("ADMIN")
-                        // Tableau de bord administrateur
+                        // Tableau de bord Responsable Service, puis celui de l'Administrateur
+                        .requestMatchers("/api/dashboard/responsable").hasRole("RESPONSABLE_SERVICE")
                         .requestMatchers("/api/dashboard/**").hasRole("ADMIN")
 
                         // US-16 : cabinets d'avocats (consultés aussi par le Responsable Service pour le transfert)
@@ -74,18 +75,27 @@ public class SecurityConfig {
                         // Clôture d'un dossier par le Responsable Service
                         .requestMatchers(HttpMethod.PUT, "/api/dossiers/*/cloture").hasRole("RESPONSABLE_SERVICE")
 
+                        // Affectation de l'avocat connecté à un dossier de son cabinet
+                        .requestMatchers(HttpMethod.PUT, "/api/dossiers/*/avocat").hasRole("AVOCAT")
+
                         // Actions de procédure ajoutées par l'avocat du cabinet concerné
                         .requestMatchers(HttpMethod.POST, "/api/dossiers/*/actions").hasRole("AVOCAT")
 
                         // US-08 : transfert d'un dossier au cabinet d'avocats
                         .requestMatchers(HttpMethod.POST, "/api/dossiers/*/transfert").hasRole("RESPONSABLE_SERVICE")
 
+                        // Frais manuels ajoutés par l'Agent en charge ou l'Avocat du cabinet
+                        .requestMatchers(HttpMethod.POST, "/api/dossiers/*/frais")
+                        .hasAnyRole("AGENT_RECOUVREMENT", "AVOCAT")
+
                         // US-04 à US-07 : dossiers, garanties, relances et saisie des paiements
                         // (lecture selon le périmètre de chaque rôle, écriture par l'Agent en charge du dossier)
+                        // ADMIN est volontairement absent de ces rôles et n'accède à aucune route dossier.
                         .requestMatchers(HttpMethod.GET, "/api/dossiers/**").hasAnyRole(LECTEURS_DOSSIERS)
                         .requestMatchers("/api/dossiers/**").hasRole("AGENT_RECOUVREMENT")
 
                         // US-12 : contrôle des paiements par le Contrôleur financier (principe des 4 yeux)
+                        .requestMatchers(HttpMethod.PUT, "/api/paiements/*").hasRole("AGENT_RECOUVREMENT")
                         .requestMatchers("/api/paiements/**").hasRole("CONTROLEUR_FINANCIER")
 
                         .anyRequest().authenticated())

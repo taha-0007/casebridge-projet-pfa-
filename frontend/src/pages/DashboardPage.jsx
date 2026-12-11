@@ -1,46 +1,95 @@
 import { useEffect, useState } from 'react'
-import { Alert, Box, Card, CardContent, CircularProgress, Grid, Typography } from '@mui/material'
+import {
+  Alert,
+  Box,
+  Card,
+  CardActionArea,
+  CardContent,
+  CircularProgress,
+  Grid,
+  Typography,
+} from '@mui/material'
+import { useNavigate } from 'react-router-dom'
 import api, { messageErreur } from '../api/client.js'
+import { useAuth } from '../auth/useAuth.js'
 import PageTitre from '../components/PageTitre.jsx'
 import { formatMontant } from '../constants.js'
 
 export default function DashboardPage() {
-  const [stats, setStats] = useState({
-    totalDossiers: 0,
-    dossiersContentieux: 0,
-    montantTotalRecouvre: 0,
-    dossiersClotures: 0,
-  })
+  const { utilisateur } = useAuth()
+  const navigate = useNavigate()
+  const estResponsableService = utilisateur.role === 'RESPONSABLE_SERVICE'
+  const [stats, setStats] = useState(null)
   const [chargement, setChargement] = useState(true)
   const [erreur, setErreur] = useState('')
 
   useEffect(() => {
     api
-      .get('/dashboard/stats')
-      .then((reponse) =>
-        setStats({
-          totalDossiers: reponse.data.totalDossiers ?? reponse.data.nombreDossiers ?? 0,
-          dossiersContentieux: reponse.data.dossiersContentieux ?? reponse.data.nombreContentieux ?? 0,
-          montantTotalRecouvre: reponse.data.montantTotalRecouvre ?? reponse.data.montantRecouvre ?? 0,
-          dossiersClotures: reponse.data.dossiersClotures ?? reponse.data.nombreClotures ?? 0,
-        }),
-      )
+      .get(estResponsableService ? '/dashboard/responsable' : '/dashboard/stats')
+      .then((reponse) => setStats(reponse.data))
       .catch((err) => setErreur(messageErreur(err)))
       .finally(() => setChargement(false))
-  }, [])
+  }, [estResponsableService])
 
-  const cartes = [
-    { titre: 'Dossiers totaux', valeur: stats.totalDossiers, icone: '📁' },
-    { titre: 'Dossiers en contentieux', valeur: stats.dossiersContentieux, icone: '⚖️' },
-    { titre: 'Montant total recouvré', valeur: formatMontant(stats.montantTotalRecouvre), icone: '💰' },
-    { titre: 'Dossiers clôturés', valeur: stats.dossiersClotures, icone: '✅' },
-  ]
+  const cartes = stats
+    ? estResponsableService
+      ? [
+          {
+            titre: 'Dossiers amiables',
+            valeur: stats.dossiersAmiables,
+            icone: '📁',
+            statut: 'AMIABLE',
+          },
+          {
+            titre: 'Dossiers contentieux',
+            valeur: stats.dossiersContentieux,
+            icone: '⚖️',
+            statut: 'CONTENTIEUX_CABINET',
+          },
+          {
+            titre: 'Dossiers clôturés',
+            valeur: stats.dossiersClotures,
+            icone: '✅',
+            statut: 'CLOTURE_SOLDE',
+          },
+          {
+            titre: 'Montant initial total',
+            valeur: formatMontant(stats.montantInitialTotal),
+            icone: '📊',
+            statut: 'TOUS',
+          },
+          {
+            titre: 'Montant total recouvré',
+            valeur: formatMontant(stats.montantTotalRecouvre),
+            icone: '💰',
+            statut: 'TOUS',
+          },
+        ]
+      : [
+          { titre: 'Dossiers totaux', valeur: stats.totalDossiers, icone: '📁' },
+          {
+            titre: 'Dossiers en contentieux',
+            valeur: stats.dossiersContentieux,
+            icone: '⚖️',
+          },
+          {
+            titre: 'Montant total recouvré',
+            valeur: formatMontant(stats.montantTotalRecouvre),
+            icone: '💰',
+          },
+          { titre: 'Dossiers clôturés', valeur: stats.dossiersClotures, icone: '✅' },
+        ]
+    : []
 
   return (
     <>
       <PageTitre
-        titre="Tableau de bord Admin"
-        sousTitre="Synthèse des dossiers et des performances de recouvrement."
+        titre={estResponsableService ? 'Tableau de bord Responsable Service' : 'Tableau de bord Admin'}
+        sousTitre={
+          estResponsableService
+            ? 'Suivi des dossiers amiables, contentieux et clôturés.'
+            : 'Synthèse des dossiers et des performances de recouvrement.'
+        }
       />
       {erreur && (
         <Alert severity="error" sx={{ mb: 2 }}>
@@ -56,17 +105,23 @@ export default function DashboardPage() {
           {cartes.map((carte) => (
             <Grid key={carte.titre} size={{ xs: 12, sm: 6, md: 3 }}>
               <Card variant="outlined" sx={{ height: '100%' }}>
-                <CardContent>
-                  <Typography sx={{ fontSize: 30, mb: 1 }} aria-hidden="true">
-                    {carte.icone}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {carte.titre}
-                  </Typography>
-                  <Typography variant="h5" sx={{ mt: 0.5, fontWeight: 800 }}>
-                    {carte.valeur}
-                  </Typography>
-                </CardContent>
+                <CardActionArea
+                  disabled={!estResponsableService}
+                  onClick={() => navigate(`/dossiers?statut=${carte.statut}`)}
+                  sx={{ height: '100%' }}
+                >
+                  <CardContent>
+                    <Typography sx={{ fontSize: 30, mb: 1 }} aria-hidden="true">
+                      {carte.icone}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {carte.titre}
+                    </Typography>
+                    <Typography variant="h5" sx={{ mt: 0.5, fontWeight: 800 }}>
+                      {carte.valeur}
+                    </Typography>
+                  </CardContent>
+                </CardActionArea>
               </Card>
             </Grid>
           ))}

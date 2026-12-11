@@ -35,6 +35,11 @@ public class PaiementController {
         return paiementService.saisir(id, requete);
     }
 
+    @PutMapping("/api/paiements/{id}")
+    public PaiementResponse modifier(@PathVariable("id") Long id, @Valid @RequestBody PaiementRequest requete) {
+        return paiementService.modifierPaiement(id, requete);
+    }
+
     @GetMapping("/api/paiements/en-attente")
     public List<PaiementResponse> enAttente() {
         return paiementService.listerEnAttente();
@@ -42,7 +47,7 @@ public class PaiementController {
 
     @PutMapping("/api/paiements/{id}/validation")
     public PaiementResponse valider(@PathVariable("id") Long id) {
-        return paiementService.valider(id);
+        return paiementService.validerPaiement(id);
     }
 
     @PostMapping("/api/paiements/{id}/refus")

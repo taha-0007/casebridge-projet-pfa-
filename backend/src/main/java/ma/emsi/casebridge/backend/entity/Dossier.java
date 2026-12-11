@@ -65,4 +65,8 @@ public class Dossier {
     @ManyToOne
     @JoinColumn(name = "cabinet_id")
     private CabinetAvocat cabinet;
+
+    @ManyToOne
+    @JoinColumn(name = "avocat_assigne_id")
+    private Utilisateur avocatAssigne;
 }

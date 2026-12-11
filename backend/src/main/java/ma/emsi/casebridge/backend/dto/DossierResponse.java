@@ -10,6 +10,7 @@ import ma.emsi.casebridge.backend.enums.TypeClient;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 public record DossierResponse(
         Long id,
@@ -29,13 +30,17 @@ public record DossierResponse(
         String agentNom,
         Long cabinetId,
         String cabinetNom,
+        Long avocatAssigneId,
+        String avocatAssigneNom,
+        List<FraisResponse> frais,
         TimerResponse timer) {
 
     /** Le timer est calculé à part (il dépend de la date du jour et des délais paramétrés). */
-    public static DossierResponse from(Dossier d, TimerResponse timer) {
+    public static DossierResponse from(Dossier d, TimerResponse timer, List<FraisResponse> frais) {
         Client client = d.getClient();
         Utilisateur agent = d.getAgent();
         CabinetAvocat cabinet = d.getCabinet();
+        Utilisateur avocatAssigne = d.getAvocatAssigne();
         return new DossierResponse(
                 d.getId(),
                 d.getNumeroDossier(),
@@ -54,6 +59,9 @@ public record DossierResponse(
                 agent != null ? agent.getNom() : null,
                 cabinet != null ? cabinet.getId() : null,
                 cabinet != null ? cabinet.getNomCabinet() : null,
+                avocatAssigne != null ? avocatAssigne.getId() : null,
+                avocatAssigne != null ? avocatAssigne.getNom() : null,
+                frais,
                 timer);
     }
 }

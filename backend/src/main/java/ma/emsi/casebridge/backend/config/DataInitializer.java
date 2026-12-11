@@ -95,7 +95,7 @@ public class DataInitializer implements CommandLineRunner {
         Map<String, String> valeursParDefaut = new LinkedHashMap<>();
         valeursParDefaut.put(ParametreService.FRAIS_LETTRE_SIMPLE, "50.00");
         valeursParDefaut.put(ParametreService.FRAIS_LETTRE_AR, "100.00");
-        valeursParDefaut.put(ParametreService.FRAIS_HUISSIER, "500.00");
+        valeursParDefaut.put(ParametreService.FRAIS_HUISSIER, "300.00");
         valeursParDefaut.put(ParametreService.TAUX_HONORAIRES, "0.10");
         valeursParDefaut.put(ParametreService.DELAI_RELANCE_1, "7");
         valeursParDefaut.put(ParametreService.DELAI_RELANCE_2, "15");

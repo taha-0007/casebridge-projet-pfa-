@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import ma.emsi.casebridge.backend.dto.ActionProcedureRequest;
 import ma.emsi.casebridge.backend.dto.ActionProcedureResponse;
 import ma.emsi.casebridge.backend.dto.DossierResponse;
+import ma.emsi.casebridge.backend.dto.FraisManuelRequest;
 import ma.emsi.casebridge.backend.dto.FraisResponse;
 import ma.emsi.casebridge.backend.dto.TransfertRequest;
 import ma.emsi.casebridge.backend.entity.ActionProcedure;
@@ -27,6 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
@@ -64,6 +67,9 @@ public class ProcedureService {
         }
 
         Dossier dossier = dossierService.dossierLisible(dossierId, avocat);
+        if (dossier.getStatut().estCloture()) {
+            throw new BusinessException("Un dossier clôturé ne peut plus recevoir d'action");
+        }
         Set<TypeAction> typesAutorises = Set.of(
                 TypeAction.RELANCE_HUISSIER,
                 TypeAction.ACTION_JUSTICE,
@@ -78,8 +84,22 @@ public class ProcedureService {
         action.setTypeAction(requete.typeAction());
         action.setCommentaire(requete.commentaire().trim());
         action = actionRepository.save(action);
+        BigDecimal fraisHuissier = null;
+        if (requete.typeAction() == TypeAction.RELANCE_HUISSIER) {
+            fraisHuissier = parametreService.reglesProcedure().fraisHuissier();
+            ajouterFrais(dossier, TypeFrais.HUISSIER, fraisHuissier, true);
+            dossierService.recalculerMontantRestant(dossier);
+        }
+        if (requete.typeAction() == TypeAction.ACTION_JUSTICE) {
+            dossier.setStatut(StatutDossier.CONTENTIEUX_JUSTICE);
+        }
+        String details = dossier.getNumeroDossier() + " – " + requete.typeAction() + " – "
+                + requete.commentaire().trim();
+        if (fraisHuissier != null) {
+            details += " – frais huissier " + Formats.montant(fraisHuissier);
+        }
         auditService.enregistrer(avocat, "AJOUT_ACTION_PROCEDURE", "Dossier", dossierId,
-                dossier.getNumeroDossier() + " – " + requete.typeAction() + " – " + requete.commentaire().trim());
+                details);
         return ActionProcedureResponse.from(action);
     }
 
@@ -92,6 +112,29 @@ public class ProcedureService {
                 .toList();
     }
 
+    /** Ajoute un frais manuel au dossier et recalcule la dette si le client en est redevable. */
+    @Transactional
+    public FraisResponse ajouterFrais(Long dossierId, FraisManuelRequest requete) {
+        Utilisateur auteur = utilisateurCourant.get();
+        if (auteur.getRole() != RoleUtilisateur.AGENT_RECOUVREMENT
+                && auteur.getRole() != RoleUtilisateur.AVOCAT) {
+            throw new ForbiddenException("Seul l'Agent ou l'Avocat peut ajouter un frais au dossier");
+        }
+        Dossier dossier = dossierService.dossierModifiable(dossierId, auteur);
+        Frais frais = new Frais();
+        frais.setDossier(dossier);
+        frais.setTypeFrais(requete.typeFrais());
+        frais.setMontant(requete.montant());
+        frais.setChargeClient(requete.chargeClient());
+        fraisRepository.save(frais);
+        dossierService.recalculerMontantRestant(dossier);
+        auditService.enregistrer(auteur, "AJOUT_FRAIS_MANUEL", "Dossier", dossierId,
+                dossier.getNumeroDossier() + " – " + requete.typeFrais() + " – "
+                        + Formats.montant(requete.montant()) + " – "
+                        + (requete.chargeClient() ? "à la charge du client" : "à la charge de la banque"));
+        return FraisResponse.from(frais);
+    }
+
     /**
      * US-06 : l'agent en charge déclenche la relance suivante. La relance 1 (lettre simple) est possible
      * à partir de J+7, la relance 2 (lettre recommandée AR) à partir de J+15. Le bouton horodate l'étape,
@@ -100,18 +143,90 @@ public class ProcedureService {
     @Transactional
     public DossierResponse relancer(Long dossierId) {
         Utilisateur agent = utilisateurCourant.get();
+        verifierAgent(agent);
         Dossier dossier = dossierService.dossierModifiable(dossierId, agent);
-        ReglesProcedure regles = parametreService.reglesProcedure();
-        Relance relance = switch (dossier.getStatut()) {
-            case AMIABLE -> new Relance(1, TypeAction.RELANCE_1, StatutDossier.AMIABLE_RELANCE_1,
-                    TypeFrais.LETTRE_SIMPLE, regles.fraisLettreSimple(), regles.dateRelance1(dossier),
-                    regles.delaiRelance1(), "lettre simple");
-            case AMIABLE_RELANCE_1 -> new Relance(2, TypeAction.RELANCE_2, StatutDossier.AMIABLE_RELANCE_2,
-                    TypeFrais.LETTRE_AR, regles.fraisLettreAR(), regles.dateRelance2(dossier),
-                    regles.delaiRelance2(), "lettre recommandée avec accusé de réception");
+        return switch (dossier.getStatut()) {
+            case AMIABLE -> declencherRelance1(dossierId);
+            case AMIABLE_RELANCE_1 -> declencherRelance2(dossierId);
             case AMIABLE_RELANCE_2 -> throw new BusinessException(
                     "Les deux relances ont déjà été envoyées : le dossier attend son transfert au contentieux");
             default -> throw new BusinessException("Les relances amiables ne sont plus possibles pour ce dossier");
+        };
+    }
+
+    @Transactional
+    public DossierResponse declencherRelance1(Long dossierId) {
+        return declencherRelance(dossierId, 1);
+    }
+
+    @Transactional
+    public DossierResponse declencherRelance2(Long dossierId) {
+        return declencherRelance(dossierId, 2);
+    }
+
+    @Transactional
+    public DossierResponse annulerRelance(Long dossierId) {
+        Utilisateur agent = utilisateurCourant.get();
+        verifierAgent(agent);
+        Dossier dossier = dossierService.dossierModifiable(dossierId, agent);
+        TypeAction typeRelanceAttendu = switch (dossier.getStatut()) {
+            case AMIABLE_RELANCE_1 -> TypeAction.RELANCE_1;
+            case AMIABLE_RELANCE_2 -> TypeAction.RELANCE_2;
+            default -> throw new BusinessException("Aucune relance amiable ne peut être annulée");
+        };
+
+        List<ActionProcedure> actions = actionRepository.findByDossierIdOrderByDateActionDesc(dossierId);
+        ActionProcedure derniereAction = actions.isEmpty() ? null : actions.getFirst();
+        if (derniereAction == null || derniereAction.getTypeAction() != typeRelanceAttendu) {
+            throw new BusinessException("La dernière action du dossier ne correspond pas à la relance à annuler");
+        }
+        LocalDateTime maintenant = LocalDateTime.now();
+        if (derniereAction.getDateAction() == null
+                || derniereAction.getDateAction().isAfter(maintenant)
+                || Duration.between(derniereAction.getDateAction(), maintenant).toHours() >= 24) {
+            throw new BusinessException("Une relance ne peut être annulée que dans les 24 heures");
+        }
+
+        TypeFrais typeFrais = typeRelanceAttendu == TypeAction.RELANCE_1
+                ? TypeFrais.LETTRE_SIMPLE
+                : TypeFrais.LETTRE_AR;
+        Frais fraisRelance = fraisRepository.findByDossierIdOrderByDateFraisDesc(dossierId).stream()
+                .filter(f -> f.getTypeFrais() == typeFrais && f.isChargeClient())
+                .findFirst()
+                .orElseThrow(() -> new BusinessException("Les frais de la relance à annuler sont introuvables"));
+
+        actionRepository.delete(derniereAction);
+        fraisRepository.delete(fraisRelance);
+        dossier.setStatut(StatutDossier.AMIABLE);
+        dossierService.recalculerMontantRestant(dossier);
+        auditService.enregistrer(agent, "ANNULATION_RELANCE", "Dossier", dossierId,
+                dossier.getNumeroDossier() + " – " + typeRelanceAttendu + " annulée dans les 24 heures");
+        return dossierService.reponse(dossier);
+    }
+
+    private DossierResponse declencherRelance(Long dossierId, int numero) {
+        Utilisateur agent = utilisateurCourant.get();
+        verifierAgent(agent);
+        Dossier dossier = dossierService.dossierModifiable(dossierId, agent);
+        ReglesProcedure regles = parametreService.reglesProcedure();
+        Relance relance = switch (numero) {
+            case 1 -> {
+                if (dossier.getStatut() != StatutDossier.AMIABLE) {
+                    throw new BusinessException("La relance 1 n'est possible que pour un dossier au statut amiable");
+                }
+                yield new Relance(1, TypeAction.RELANCE_1, StatutDossier.AMIABLE_RELANCE_1,
+                        TypeFrais.LETTRE_SIMPLE, regles.fraisLettreSimple(), regles.dateRelance1(dossier),
+                        regles.delaiRelance1(), "lettre simple");
+            }
+            case 2 -> {
+                if (dossier.getStatut() != StatutDossier.AMIABLE_RELANCE_1) {
+                    throw new BusinessException("La relance 2 n'est possible qu'après la relance 1");
+                }
+                yield new Relance(2, TypeAction.RELANCE_2, StatutDossier.AMIABLE_RELANCE_2,
+                        TypeFrais.LETTRE_AR, regles.fraisLettreAR(), regles.dateRelance2(dossier),
+                        regles.delaiRelance2(), "lettre recommandée avec accusé de réception");
+            }
+            default -> throw new IllegalArgumentException("Numéro de relance inconnu : " + numero);
         };
         if (dossier.getMontantRestant().signum() <= 0) {
             throw new BusinessException("Le dossier est soldé : aucune relance n'est nécessaire");
@@ -129,6 +244,12 @@ public class ProcedureService {
                 dossier.getNumeroDossier() + " – relance " + relance.numero() + " par " + relance.moyen()
                         + " – frais " + Formats.montant(relance.frais()));
         return dossierService.reponse(dossier);
+    }
+
+    private static void verifierAgent(Utilisateur utilisateur) {
+        if (utilisateur.getRole() != RoleUtilisateur.AGENT_RECOUVREMENT) {
+            throw new ForbiddenException("Cette opération est réservée à l'Agent de recouvrement");
+        }
     }
 
     /**

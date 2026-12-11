@@ -19,5 +19,7 @@ public interface UtilisateurRepository extends JpaRepository<Utilisateur, Long> 
 
     List<Utilisateur> findByRoleAndActifTrueOrderByNomAsc(RoleUtilisateur role);
 
+    List<Utilisateur> findByRoleAndActifTrueAndCabinetIdOrderByNomAsc(RoleUtilisateur role, Long cabinetId);
+
     long countByCabinetId(Long cabinetId);
 }

@@ -7,6 +7,8 @@ import ma.emsi.casebridge.backend.dto.RefusPaiementRequest;
 import ma.emsi.casebridge.backend.entity.Dossier;
 import ma.emsi.casebridge.backend.entity.Paiement;
 import ma.emsi.casebridge.backend.entity.Utilisateur;
+import ma.emsi.casebridge.backend.enums.RoleUtilisateur;
+import ma.emsi.casebridge.backend.enums.StatutDossier;
 import ma.emsi.casebridge.backend.enums.StatutPaiement;
 import ma.emsi.casebridge.backend.exception.BusinessException;
 import ma.emsi.casebridge.backend.exception.ForbiddenException;
@@ -51,9 +53,11 @@ public class PaiementService {
     @Transactional
     public PaiementResponse saisir(Long dossierId, PaiementRequest requete) {
         Utilisateur agent = utilisateurCourant.get();
+        verifierAgent(agent);
         Dossier dossier = dossierService.dossierModifiable(dossierId, agent);
         BigDecimal enAttente = Optional.ofNullable(paiementRepository.totalPaiements(dossierId, StatutPaiement.SAISI))
                 .orElse(BigDecimal.ZERO);
+        verifierMontantInferieurAuRestant(requete.montant(), dossier.getMontantRestant());
         BigDecimal maximum = dossier.getMontantRestant().subtract(enAttente);
         if (maximum.signum() <= 0) {
             throw new BusinessException(
@@ -76,6 +80,39 @@ public class PaiementService {
         return PaiementResponse.from(paiement);
     }
 
+    /** Modifie un paiement encore en attente, uniquement par son Agent de saisie. */
+    @Transactional
+    public PaiementResponse modifierPaiement(Long id, PaiementRequest requete) {
+        Utilisateur agent = utilisateurCourant.get();
+        verifierAgent(agent);
+        Paiement paiement = paiementRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Paiement introuvable"));
+        if (!Objects.equals(paiement.getSaisiPar().getId(), agent.getId())) {
+            throw new ForbiddenException("Seul l'Agent ayant saisi ce paiement peut le modifier");
+        }
+        if (paiement.getStatut() != StatutPaiement.SAISI) {
+            throw new BusinessException("Un paiement déjà validé ne peut plus être modifié");
+        }
+
+        Dossier dossier = dossierService.dossierModifiable(paiement.getDossier().getId(), agent);
+        verifierMontantInferieurAuRestant(requete.montant(), dossier.getMontantRestant());
+        BigDecimal totalEnAttente = Optional.ofNullable(
+                paiementRepository.totalPaiements(dossier.getId(), StatutPaiement.SAISI)).orElse(BigDecimal.ZERO);
+        BigDecimal maximum = dossier.getMontantRestant().subtract(totalEnAttente.subtract(paiement.getMontant()));
+        if (maximum.signum() <= 0 || requete.montant().compareTo(maximum) > 0) {
+            throw new BusinessException("Le montant dépasse ce qu'il reste à encaisser pour ce dossier : "
+                    + Formats.montant(maximum.max(BigDecimal.ZERO)));
+        }
+
+        paiement.setMontant(requete.montant());
+        paiement.setDatePaiement(requete.datePaiement());
+        auditService.enregistrer(agent, "MODIFICATION_PAIEMENT", "Dossier", dossier.getId(),
+                dossier.getNumeroDossier() + " – paiement " + id + " modifié : "
+                        + Formats.montant(requete.montant()) + " payés le "
+                        + Formats.date(requete.datePaiement()));
+        return PaiementResponse.from(paiement);
+    }
+
     /** US-12 : file des paiements saisis qui attendent le contrôle, les plus anciens d'abord. */
     @Transactional(readOnly = true)
     public List<PaiementResponse> listerEnAttente() {
@@ -87,6 +124,11 @@ public class PaiementService {
     /** US-12 : le Contrôleur financier valide le paiement ; le reste à recouvrer est alors recalculé. */
     @Transactional
     public PaiementResponse valider(Long paiementId) {
+        return validerPaiement(paiementId);
+    }
+
+    @Transactional
+    public PaiementResponse validerPaiement(Long paiementId) {
         Utilisateur controleur = utilisateurCourant.get();
         Paiement paiement = paiementAControler(paiementId, controleur);
         Dossier dossier = paiement.getDossier();
@@ -98,11 +140,31 @@ public class PaiementService {
         paiement.setValidePar(controleur);
         paiement.setDateValidation(LocalDateTime.now());
         dossierService.recalculerMontantRestant(dossier);
+        if (dossier.getMontantRestant().signum() == 0) {
+            dossier.setStatut(StatutDossier.CLOTURE_SOLDE);
+            dossier.setDateCloture(LocalDateTime.now());
+            dossier.setJustificationCloture("Paiement intégral validé");
+            auditService.enregistrer(controleur, "CLOTURE_SOLDE_DOSSIER", "Dossier", dossier.getId(),
+                    dossier.getNumeroDossier() + " – Paiement intégral validé");
+        }
         auditService.enregistrer(controleur, "VALIDATION_PAIEMENT", "Dossier", dossier.getId(),
                 dossier.getNumeroDossier() + " – " + Formats.montant(paiement.getMontant()) + " saisis par "
                         + paiement.getSaisiPar().getNom() + " – reste à recouvrer "
                         + Formats.montant(dossier.getMontantRestant()));
         return PaiementResponse.from(paiement);
+    }
+
+    private static void verifierAgent(Utilisateur utilisateur) {
+        if (utilisateur.getRole() != RoleUtilisateur.AGENT_RECOUVREMENT) {
+            throw new ForbiddenException("Cette opération est réservée à l'Agent de recouvrement");
+        }
+    }
+
+    private static void verifierMontantInferieurAuRestant(BigDecimal montant, BigDecimal montantRestant) {
+        if (montant.compareTo(montantRestant) > 0) {
+            throw new BusinessException("Le montant saisi ne peut pas dépasser le montant restant à recouvrer ("
+                    + Formats.montant(montantRestant) + ")");
+        }
     }
 
     /**

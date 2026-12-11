@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Alert,
   Autocomplete,
@@ -11,12 +11,11 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Checkbox,
+  FormControlLabel,
   MenuItem,
   Paper,
   Stack,
-  Step,
-  StepLabel,
-  Stepper,
   Table,
   TableBody,
   TableCell,
@@ -31,12 +30,13 @@ import { useAuth } from '../auth/useAuth.js'
 import PageTitre from '../components/PageTitre.jsx'
 import StatutChip from '../components/StatutChip.jsx'
 import TimerChip from '../components/TimerChip.jsx'
+import WorkflowStepper from '../components/dossier/WorkflowStepper.jsx'
 import {
   STATUTS_DOSSIER,
+  TYPES_GARANTIE,
   aujourdhui,
   estCloture,
   formatDate,
-  formatDateHeure,
   formatMontant,
   somme,
 } from '../constants.js'
@@ -46,15 +46,6 @@ const TITRES = {
   AVOCAT: ['Dossiers du cabinet', 'Dossiers transférés à votre cabinet en phase contentieuse.'],
 }
 const TITRE_PAR_DEFAUT = ['Dossiers', "Portefeuille des dossiers de recouvrement de la banque."]
-const ETAPES_WORKFLOW = ['Amiable', 'Relance 1', 'Relance 2', 'Contentieux', 'Clôture']
-
-function indexWorkflow(statut) {
-  if (statut === 'AMIABLE_RELANCE_1') return 1
-  if (statut === 'AMIABLE_RELANCE_2') return 2
-  if (statut === 'CONTENTIEUX_CABINET' || statut === 'CONTENTIEUX_JUSTICE') return 3
-  if (statut?.startsWith('CLOTURE')) return 4
-  return 0
-}
 
 function Indicateur({ libelle, valeur, alerte = false }) {
   return (
@@ -75,6 +66,7 @@ function Indicateur({ libelle, valeur, alerte = false }) {
 export default function DossiersPage() {
   const { utilisateur } = useAuth()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const estAgent = utilisateur.role === 'AGENT_RECOUVREMENT'
   const [titre, sousTitre] = TITRES[utilisateur.role] ?? TITRE_PAR_DEFAUT
 
@@ -82,12 +74,24 @@ export default function DossiersPage() {
   const [chargement, setChargement] = useState(true)
   const [erreur, setErreur] = useState('')
   const [recherche, setRecherche] = useState('')
-  const [statut, setStatut] = useState('')
+  const statut = searchParams.get('statut') ?? ''
   const [creation, setCreation] = useState(null)
   const [workflow, setWorkflow] = useState(null)
   const [clients, setClients] = useState([])
   const [erreurFormulaire, setErreurFormulaire] = useState('')
   const [envoi, setEnvoi] = useState(false)
+
+  const changerStatut = (nouveauStatut) => {
+    setSearchParams((courants) => {
+      const suivants = new URLSearchParams(courants)
+      if (nouveauStatut) {
+        suivants.set('statut', nouveauStatut)
+      } else {
+        suivants.delete('statut')
+      }
+      return suivants
+    })
+  }
 
   useEffect(() => {
     api
@@ -99,7 +103,15 @@ export default function DossiersPage() {
 
   const ouvrirCreation = async () => {
     setErreurFormulaire('')
-    setCreation({ client: null, montantInitial: '', dateEcheance: '' })
+    setCreation({
+      client: null,
+      montantInitial: '',
+      dateEcheance: '',
+      ajouterGarantie: true,
+      typeGarantie: 'HYPOTHEQUE',
+      valeurGarantie: '',
+      descriptionGarantie: '',
+    })
     try {
       const reponse = await api.get('/clients')
       setClients(reponse.data)
@@ -118,8 +130,28 @@ export default function DossiersPage() {
         montantInitial: creation.montantInitial === '' ? null : Number(creation.montantInitial),
         dateEcheance: creation.dateEcheance || null,
       })
+      if (creation.ajouterGarantie) {
+        try {
+          await api.post(`/dossiers/${reponse.data.id}/garanties`, {
+            type: creation.typeGarantie,
+            valeurEstimee: creation.valeurGarantie === '' ? null : Number(creation.valeurGarantie),
+            description: creation.descriptionGarantie.trim() || null,
+          })
+        } catch (err) {
+          navigate(`/dossiers/${reponse.data.id}`, {
+            state: {
+              erreur: `Le dossier a été créé, mais la garantie n'a pas pu être enregistrée : ${messageErreur(err)}`,
+            },
+          })
+          return
+        }
+      }
       navigate(`/dossiers/${reponse.data.id}`, {
-        state: { message: `Le dossier ${reponse.data.numeroDossier} a été créé en phase amiable.` },
+        state: {
+          message: creation.ajouterGarantie
+            ? `Le dossier ${reponse.data.numeroDossier} a été créé en phase amiable avec sa garantie.`
+            : `Le dossier ${reponse.data.numeroDossier} a été créé en phase amiable.`,
+        },
       })
     } catch (err) {
       setErreurFormulaire(messageErreur(err))
@@ -130,7 +162,15 @@ export default function DossiersPage() {
   const terme = recherche.trim().toLowerCase()
   const dossiersAffiches = dossiers.filter(
     (d) =>
-      (!statut || d.statut === statut) &&
+      (!statut ||
+        statut === 'TOUS' ||
+        (statut === 'AMIABLE'
+          ? d.statut.startsWith('AMIABLE')
+          : statut === 'CONTENTIEUX_CABINET'
+            ? d.statut.startsWith('CONTENTIEUX')
+            : statut === 'CLOTURE_SOLDE'
+              ? estCloture(d.statut)
+              : d.statut === statut)) &&
       (!terme ||
         d.numeroDossier.toLowerCase().includes(terme) ||
         d.clientNom.toLowerCase().includes(terme) ||
@@ -196,17 +236,23 @@ export default function DossiersPage() {
           select
           label="Statut"
           value={statut}
-          onChange={(e) => setStatut(e.target.value)}
+          onChange={(e) => changerStatut(e.target.value)}
           size="small"
           slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
           sx={{ width: { xs: '100%', sm: 240 }, bgcolor: 'background.paper' }}
         >
           <MenuItem value="">Tous les statuts</MenuItem>
-          {Object.entries(STATUTS_DOSSIER).map(([code, info]) => (
+          <MenuItem value="TOUS">Tous les dossiers</MenuItem>
+          <MenuItem value="AMIABLE">Tous les dossiers amiables</MenuItem>
+          <MenuItem value="CONTENTIEUX_CABINET">Tous les dossiers contentieux</MenuItem>
+          <MenuItem value="CLOTURE_SOLDE">Tous les dossiers clôturés</MenuItem>
+          {Object.entries(STATUTS_DOSSIER)
+            .filter(([code]) => !['AMIABLE', 'CONTENTIEUX_CABINET', 'CLOTURE_SOLDE'].includes(code))
+            .map(([code, info]) => (
             <MenuItem key={code} value={code}>
               {info.label}
             </MenuItem>
-          ))}
+            ))}
         </TextField>
       </Stack>
 
@@ -310,6 +356,71 @@ export default function DossiersPage() {
                   required
                   slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: aujourdhui() } }}
                 />
+                <Box
+                  sx={{
+                    p: 2,
+                    border: '1px solid',
+                    borderColor: 'primary.main',
+                    borderRadius: 2,
+                    bgcolor: 'action.hover',
+                  }}
+                >
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
+                    Garantie du dossier
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                    L'ajout d'une garantie est fortement recommandé pour documenter les sûretés associées au dossier.
+                  </Typography>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={creation.ajouterGarantie}
+                        onChange={(e) =>
+                          setCreation((c) => ({ ...c, ajouterGarantie: e.target.checked }))
+                        }
+                      />
+                    }
+                    label="Ajouter une garantie maintenant"
+                  />
+                  {creation.ajouterGarantie && (
+                    <Stack spacing={2} sx={{ mt: 1 }}>
+                      <TextField
+                        select
+                        label="Type de garantie"
+                        value={creation.typeGarantie}
+                        onChange={(e) =>
+                          setCreation((c) => ({ ...c, typeGarantie: e.target.value }))
+                        }
+                        required
+                      >
+                        {Object.entries(TYPES_GARANTIE).map(([code, libelle]) => (
+                          <MenuItem key={code} value={code}>
+                            {libelle}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                      <TextField
+                        label="Valeur estimée (MAD)"
+                        type="number"
+                        value={creation.valeurGarantie}
+                        onChange={(e) =>
+                          setCreation((c) => ({ ...c, valeurGarantie: e.target.value }))
+                        }
+                        required
+                        slotProps={{ htmlInput: { min: 0, step: 0.01 } }}
+                      />
+                      <TextField
+                        label="Description"
+                        value={creation.descriptionGarantie}
+                        onChange={(e) =>
+                          setCreation((c) => ({ ...c, descriptionGarantie: e.target.value }))
+                        }
+                        multiline
+                        minRows={2}
+                      />
+                    </Stack>
+                  )}
+                </Box>
                 <Box sx={{ color: 'text.secondary', typography: 'body2' }}>
                   Le numéro du dossier est attribué automatiquement, le dossier démarre en phase amiable et vous en
                   êtes l'agent responsable.
@@ -332,16 +443,7 @@ export default function DossiersPage() {
             <DialogTitle>Workflow du dossier {workflow.numeroDossier}</DialogTitle>
             <DialogContent>
               <Stack spacing={2} sx={{ pt: 1 }}>
-                <Stepper activeStep={indexWorkflow(workflow.statut)} orientation="vertical">
-                  {ETAPES_WORKFLOW.map((etape) => (
-                    <Step key={etape}>
-                      <StepLabel>{etape}</StepLabel>
-                    </Step>
-                  ))}
-                </Stepper>
-                <Typography variant="body2" color="text.secondary">
-                  Créé le {formatDateHeure(workflow.dateCreation)}
-                </Typography>
+                <WorkflowStepper dossier={workflow} />
               </Stack>
             </DialogContent>
             <DialogActions sx={{ px: 3, pb: 2 }}>

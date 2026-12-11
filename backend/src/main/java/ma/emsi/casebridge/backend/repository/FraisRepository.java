@@ -7,11 +7,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 
 public interface FraisRepository extends JpaRepository<Frais, Long> {
 
     List<Frais> findByDossierIdOrderByDateFraisDesc(Long dossierId);
+
+    List<Frais> findByDossierIdInOrderByDateFraisDesc(Collection<Long> dossierIds);
 
     /** Sert à garantir que les honoraires de l'avocat ne sont créés qu'une seule fois par dossier. */
     boolean existsByDossierIdAndTypeFrais(Long dossierId, TypeFrais typeFrais);

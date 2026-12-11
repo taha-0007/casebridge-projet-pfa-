@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Alert,
   Box,
   Button,
   Card,
   CardContent,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -26,8 +27,15 @@ import TimerChip from '../TimerChip.jsx'
 import { TYPES_ACTION, estCloture, formatDate, formatDateHeure, formatMontant } from '../../constants.js'
 
 const RELANCES = {
-  RELANCE_1: { nom: 'la relance 1', titre: 'Relance 1', moyen: 'lettre simple', statut: 'Amiable – relance 1' },
+  RELANCE_1: {
+    numero: 1,
+    nom: 'la relance 1',
+    titre: 'Relance 1',
+    moyen: 'lettre simple',
+    statut: 'Amiable – relance 1',
+  },
   RELANCE_2: {
+    numero: 2,
     nom: 'la relance 2',
     titre: 'Relance 2',
     moyen: 'lettre recommandée avec accusé de réception',
@@ -69,12 +77,29 @@ export default function SuiviProcedure({ dossier, actions, role, onChange }) {
   const peutRelancer = role === 'AGENT_RECOUVREMENT' && Boolean(relance)
   const peutTransferer = role === 'RESPONSABLE_SERVICE' && timer?.etape === 'TRANSFERT'
   const peutAjouterAction = utilisateur.role === 'AVOCAT' && !estCloture(dossier.statut)
+  const typeRelanceActuelle =
+    dossier.statut === 'AMIABLE_RELANCE_1'
+      ? 'RELANCE_1'
+      : dossier.statut === 'AMIABLE_RELANCE_2'
+        ? 'RELANCE_2'
+        : null
+  const derniereRelance = actions[0]?.typeAction === typeRelanceActuelle ? actions[0] : null
+  const dateDerniereRelance = derniereRelance ? Date.parse(derniereRelance.dateAction) : NaN
 
   const [confirmation, setConfirmation] = useState(false)
   const [transfert, setTransfert] = useState(null)
   const [actionFormulaire, setActionFormulaire] = useState(null)
   const [erreur, setErreur] = useState('')
   const [envoi, setEnvoi] = useState(false)
+  const [maintenant, setMaintenant] = useState(0)
+
+  useEffect(() => {
+    if (!Number.isFinite(dateDerniereRelance)) {
+      return undefined
+    }
+    const intervalle = window.setInterval(() => setMaintenant(Date.now()), 1000)
+    return () => window.clearInterval(intervalle)
+  }, [dateDerniereRelance])
 
   const ajouterAction = async (event) => {
     event.preventDefault()
@@ -98,9 +123,22 @@ export default function SuiviProcedure({ dossier, actions, role, onChange }) {
     setEnvoi(true)
     setErreur('')
     try {
-      await api.post(`/dossiers/${dossier.id}/relances`)
+      await api.post(`/dossiers/${dossier.id}/relances/${relance.numero}`)
       setConfirmation(false)
       onChange(`${relance.titre} enregistrée : le dossier passe au statut « ${relance.statut} ».`)
+    } catch (err) {
+      setErreur(messageErreur(err))
+    } finally {
+      setEnvoi(false)
+    }
+  }
+
+  const annulerRelance = async () => {
+    setEnvoi(true)
+    setErreur('')
+    try {
+      await api.post(`/dossiers/${dossier.id}/relances/annulation`)
+      onChange('La dernière relance a été annulée.')
     } catch (err) {
       setErreur(messageErreur(err))
     } finally {
@@ -142,6 +180,18 @@ export default function SuiviProcedure({ dossier, actions, role, onChange }) {
     setErreur('')
   }
 
+  const finAnnulation = dateDerniereRelance + 24 * 60 * 60 * 1000
+  const resteAnnulation = Math.max(0, finAnnulation - maintenant)
+  const peutAnnulerRelance =
+    role === 'AGENT_RECOUVREMENT' &&
+    maintenant > 0 &&
+    derniereRelance !== null &&
+    Number.isFinite(dateDerniereRelance) &&
+    resteAnnulation > 0
+  const heuresAnnulation = String(Math.floor(resteAnnulation / 3_600_000)).padStart(2, '0')
+  const minutesAnnulation = String(Math.floor((resteAnnulation % 3_600_000) / 60_000)).padStart(2, '0')
+  const secondesAnnulation = String(Math.floor((resteAnnulation % 60_000) / 1000)).padStart(2, '0')
+
   return (
     <Card variant="outlined" sx={{ mb: 3 }}>
       <CardContent>
@@ -162,8 +212,20 @@ export default function SuiviProcedure({ dossier, actions, role, onChange }) {
 
         {peutRelancer && (
           <Button variant="contained" disabled={!timer.actionPossible} onClick={() => setConfirmation(true)}>
-            Envoyer {relance.nom}
+            Déclencher {relance.titre}
           </Button>
+        )}
+        {peutAnnulerRelance && (
+          <>
+            <Chip
+              color="warning"
+              variant="outlined"
+              label={`Annulation possible pendant ${heuresAnnulation}:${minutesAnnulation}:${secondesAnnulation}`}
+            />
+            <Button variant="outlined" color="error" disabled={envoi} onClick={annulerRelance}>
+              Annuler la relance
+            </Button>
+          </>
         )}
         {peutTransferer && (
           <Button variant="contained" color="secondary" onClick={ouvrirTransfert}>
@@ -221,7 +283,8 @@ export default function SuiviProcedure({ dossier, actions, role, onChange }) {
               <Stack spacing={2} sx={{ pt: 1 }}>
                 {erreur && <Alert severity="error">{erreur}</Alert>}
                 <Typography variant="body2">
-                  L'envoi est horodaté et ne peut pas être annulé. Le dossier passera au statut « {relance.statut} ».
+                  L'envoi est horodaté et pourra être annulé pendant les 24 heures suivantes. Le dossier passera au
+                  statut « {relance.statut} ».
                 </Typography>
                 <Typography variant="body2">
                   Frais de {relance.moyen} : <strong>{formatMontant(timer.montantPrevu)}</strong>, à la charge du

@@ -3,6 +3,8 @@ package ma.emsi.casebridge.backend.web;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import ma.emsi.casebridge.backend.dto.AffectationRequest;
+import ma.emsi.casebridge.backend.dto.AffectationAvocatRequest;
+import ma.emsi.casebridge.backend.dto.AvocatOptionResponse;
 import ma.emsi.casebridge.backend.dto.ClotureRequest;
 import ma.emsi.casebridge.backend.dto.DossierModificationRequest;
 import ma.emsi.casebridge.backend.dto.DossierRequest;
@@ -57,6 +59,17 @@ public class DossierController {
     public DossierResponse cloturer(@PathVariable("id") Long id,
                                     @Valid @RequestBody ClotureRequest requete) {
         return dossierService.cloturer(id, requete);
+    }
+
+    @PutMapping("/{id}/avocat")
+    public DossierResponse affecterAvocat(@PathVariable("id") Long id,
+                                         @Valid @RequestBody AffectationAvocatRequest requete) {
+        return dossierService.affecterAvocat(id, requete);
+    }
+
+    @GetMapping("/{id}/avocats")
+    public List<AvocatOptionResponse> avocatsDisponibles(@PathVariable("id") Long id) {
+        return dossierService.avocatsDisponibles(id);
     }
 
     @PutMapping("/{id}/agent")

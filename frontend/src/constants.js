@@ -185,6 +185,7 @@ export function menuPour(role) {
       return [{ to: '/dossiers', label: 'Dossiers du cabinet' }]
     case 'RESPONSABLE_SERVICE':
       return [
+        { to: '/dashboard', label: 'Tableau de bord' },
         { to: '/dossiers', label: 'Dossiers' },
         { to: '/clients', label: 'Clients' },
         { to: '/cabinets', label: "Cabinets d'avocats" },
@@ -206,6 +207,9 @@ export function menuPour(role) {
 /** Page d'accueil après connexion : le Contrôleur financier arrive sur sa file de validation. */
 export function accueilPour(role) {
   if (role === 'ADMIN') {
+    return '/dashboard'
+  }
+  if (role === 'RESPONSABLE_SERVICE') {
     return '/dashboard'
   }
   if (role === 'CONTROLEUR_FINANCIER') {

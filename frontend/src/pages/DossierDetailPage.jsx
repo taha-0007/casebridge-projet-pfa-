@@ -11,7 +11,6 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  Divider,
   MenuItem,
   Stack,
   Table,
@@ -82,6 +81,7 @@ export default function DossierDetailPage() {
   const location = useLocation()
   const { utilisateur } = useAuth()
   const estAgent = utilisateur.role === 'AGENT_RECOUVREMENT'
+  const estAvocat = utilisateur.role === 'AVOCAT'
   const estResponsableRecouvrement = utilisateur.role === 'RESPONSABLE_RECOUVREMENT'
   const estResponsableService = utilisateur.role === 'RESPONSABLE_SERVICE'
 
@@ -91,16 +91,21 @@ export default function DossierDetailPage() {
   const [frais, setFrais] = useState([])
   const [paiements, setPaiements] = useState([])
   const [agents, setAgents] = useState([])
+  const [avocatsResultat, setAvocatsResultat] = useState(null)
   const [erreurChargement, setErreurChargement] = useState('')
   const [erreur, setErreur] = useState('')
   // Message transmis par la page précédente (ex. : « dossier créé »)
   const [succes, setSucces] = useState(location.state?.message ?? '')
+  const [erreurNavigation, setErreurNavigation] = useState(location.state?.erreur ?? '')
   const [agentChoisi, setAgentChoisi] = useState('')
+  const [avocatChoisi, setAvocatChoisi] = useState('')
   const [modification, setModification] = useState(null)
   const [nouvelleGarantie, setNouvelleGarantie] = useState(null)
   const [clotureFormulaire, setClotureFormulaire] = useState(null)
   const [erreurFormulaire, setErreurFormulaire] = useState('')
   const [envoi, setEnvoi] = useState(false)
+  const dossierId = dossier?.id
+  const avocatAssigneId = dossier?.avocatAssigneId
 
   // On efface le message de l'historique pour qu'il ne réapparaisse pas si on recharge la page
   useEffect(() => {
@@ -147,6 +152,28 @@ export default function DossierDetailPage() {
     }
   }, [estResponsableRecouvrement])
 
+  useEffect(() => {
+    if (!dossierId || !estAvocat || avocatAssigneId) {
+      return
+    }
+    let actif = true
+    api
+      .get(`/dossiers/${id}/avocats`)
+      .then((reponse) => {
+        if (actif) {
+          setAvocatsResultat({ dossierId: Number(id), avocats: reponse.data })
+        }
+      })
+      .catch((err) => {
+        if (actif) {
+          setErreur(messageErreur(err))
+        }
+      })
+    return () => {
+      actif = false
+    }
+  }, [avocatAssigneId, dossierId, estAvocat, id])
+
   if (erreurChargement) {
     return (
       <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
@@ -164,6 +191,9 @@ export default function DossierDetailPage() {
   }
 
   const cloture = estCloture(dossier.statut)
+  const avocats = avocatsResultat?.dossierId === Number(id) ? avocatsResultat.avocats : []
+  const chargementAvocats =
+    estAvocat && !dossier.avocatAssigneId && avocatsResultat?.dossierId !== Number(id)
   const peutModifier = estAgent && dossier.statut === 'AMIABLE'
   const peutGererGaranties = estAgent && !cloture
   const totalGaranties = somme(garanties, 'valeurEstimee')
@@ -219,6 +249,21 @@ export default function DossierDetailPage() {
       setSucces(`Le dossier est maintenant confié à ${reponse.data.agentNom}.`)
     } catch (err) {
       setErreur(messageErreur(err))
+    }
+  }
+
+  const affecterAvocat = async () => {
+    setErreur('')
+    setEnvoi(true)
+    try {
+      const reponse = await api.put(`/dossiers/${id}/avocat`, { avocatId: Number(avocatChoisi) })
+      setDossier(reponse.data)
+      setAvocatChoisi('')
+      setSucces(`Le dossier est maintenant confié à ${reponse.data.avocatAssigneNom}.`)
+    } catch (err) {
+      setErreur(messageErreur(err))
+    } finally {
+      setEnvoi(false)
     }
   }
 
@@ -316,10 +361,105 @@ export default function DossierDetailPage() {
           {erreur}
         </Alert>
       )}
+      {erreurNavigation && (
+        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setErreurNavigation('')}>
+          {erreurNavigation}
+        </Alert>
+      )}
       {succes && (
         <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSucces('')}>
           {succes}
         </Alert>
+      )}
+
+      <Card variant="outlined" sx={{ mb: 3 }}>
+        <CardContent>
+          <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>
+            Résumé financier
+          </Typography>
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' },
+              gap: 2,
+            }}
+          >
+            {[
+              { libelle: 'Montant initial', valeur: formatMontant(dossier.montantInitial) },
+              { libelle: 'Total des frais (client)', valeur: formatMontant(fraisClient) },
+              { libelle: 'Total encaissé', valeur: formatMontant(paiementsValides) },
+              {
+                libelle: 'Reste à payer',
+                valeur: formatMontant(dossier.montantRestant),
+                important: true,
+              },
+            ].map((indicateur) => (
+              <Box
+                key={indicateur.libelle}
+                sx={{
+                  p: 2,
+                  borderRadius: 2,
+                  bgcolor: indicateur.important ? 'primary.main' : 'action.hover',
+                  color: indicateur.important ? 'primary.contrastText' : 'text.primary',
+                }}
+              >
+                <Typography
+                  variant="body2"
+                  color={indicateur.important ? 'inherit' : 'text.secondary'}
+                  sx={{ opacity: indicateur.important ? 0.85 : 1 }}
+                >
+                  {indicateur.libelle}
+                </Typography>
+                <Typography variant={indicateur.important ? 'h4' : 'h6'} sx={{ fontWeight: 800, mt: 0.5 }}>
+                  {indicateur.valeur}
+                </Typography>
+              </Box>
+            ))}
+          </Box>
+        </CardContent>
+      </Card>
+
+      {estAvocat && !dossier.avocatAssigneId && !cloture && (
+        <Card variant="outlined" sx={{ mb: 3 }}>
+          <CardContent>
+            <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>
+              Affectation à un avocat
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              Choisissez l'avocat actif de votre cabinet qui suivra ce dossier.
+            </Typography>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField
+                select
+                label="Avocat"
+                value={avocatChoisi}
+                onChange={(e) => setAvocatChoisi(e.target.value)}
+                size="small"
+                sx={{ minWidth: 280 }}
+                disabled={chargementAvocats || avocats.length === 0}
+                helperText={chargementAvocats ? 'Chargement des avocats…' : ''}
+              >
+                {avocats.map((avocat) => (
+                  <MenuItem key={avocat.id} value={avocat.id}>
+                    {avocat.nom}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <Button
+                variant="contained"
+                onClick={affecterAvocat}
+                disabled={!avocatChoisi || envoi || chargementAvocats}
+              >
+                Assigner
+              </Button>
+            </Stack>
+            {!chargementAvocats && avocats.length === 0 && (
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                Aucun avocat actif n'est disponible dans ce cabinet.
+              </Typography>
+            )}
+          </CardContent>
+        </Card>
       )}
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '2fr 1fr' }, gap: 3, mb: 3 }}>
@@ -341,6 +481,7 @@ export default function DossierDetailPage() {
               <Info libelle="Ouverture du dossier">{formatDateHeure(dossier.dateCreation)}</Info>
               <Info libelle="Agent en charge">{dossier.agentNom ?? 'Non affecté'}</Info>
               <Info libelle="Cabinet d'avocats">{dossier.cabinetNom ?? 'Pas encore transféré'}</Info>
+              {dossier.avocatAssigneNom && <Info libelle="Avocat en charge">{dossier.avocatAssigneNom}</Info>}
               {cloture && (
                 <Info libelle="Clôture" detail={dossier.justificationCloture}>
                   {formatDateHeure(dossier.dateCloture)}
@@ -353,25 +494,9 @@ export default function DossierDetailPage() {
         <Card variant="outlined">
           <CardContent>
             <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>
-              Montants
+              Autres montants
             </Typography>
             <Stack spacing={1.5}>
-              <LigneMontant libelle="Impayé initial" valeur={formatMontant(dossier.montantInitial)} />
-              <LigneMontant libelle="+ Frais à la charge du client" valeur={formatMontant(fraisClient)} />
-              <LigneMontant libelle="− Paiements validés" valeur={formatMontant(paiementsValides)} />
-              <Divider />
-              <Box>
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ textTransform: 'uppercase', letterSpacing: 0.6 }}
-                >
-                  Reste à recouvrer
-                </Typography>
-                <Typography variant="h5" color="primary" sx={{ fontWeight: 800 }}>
-                  {formatMontant(dossier.montantRestant)}
-                </Typography>
-              </Box>
               {paiementsEnAttente > 0 && (
                 <LigneMontant
                   libelle="Paiements en attente de validation"
@@ -382,7 +507,6 @@ export default function DossierDetailPage() {
               {honoraires > 0 && (
                 <LigneMontant libelle="Honoraires de l'avocat (payés par la banque)" valeur={formatMontant(honoraires)} />
               )}
-              <Divider />
               <Info libelle="Couverture par les garanties">
                 {couverture === null ? '—' : `${couverture} %`}
               </Info>
@@ -428,7 +552,7 @@ export default function DossierDetailPage() {
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '3fr 2fr' }, gap: 3, mb: 3 }}>
         <PaiementsDossier dossier={dossier} paiements={paiements} role={utilisateur.role} onChange={apresAction} />
-        <FraisDossier frais={frais} />
+        <FraisDossier dossier={dossier} frais={frais} role={utilisateur.role} onChange={apresAction} />
       </Box>
 
       <Card variant="outlined">

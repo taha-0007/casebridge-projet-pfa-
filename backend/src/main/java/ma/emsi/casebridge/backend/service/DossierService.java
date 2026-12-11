@@ -2,12 +2,15 @@ package ma.emsi.casebridge.backend.service;
 
 import lombok.RequiredArgsConstructor;
 import ma.emsi.casebridge.backend.dto.AffectationRequest;
+import ma.emsi.casebridge.backend.dto.AffectationAvocatRequest;
+import ma.emsi.casebridge.backend.dto.AvocatOptionResponse;
 import ma.emsi.casebridge.backend.dto.ClotureRequest;
 import ma.emsi.casebridge.backend.dto.DossierModificationRequest;
 import ma.emsi.casebridge.backend.dto.DossierRequest;
 import ma.emsi.casebridge.backend.dto.DossierResponse;
 import ma.emsi.casebridge.backend.dto.GarantieRequest;
 import ma.emsi.casebridge.backend.dto.GarantieResponse;
+import ma.emsi.casebridge.backend.dto.FraisResponse;
 import ma.emsi.casebridge.backend.dto.TimerResponse;
 import ma.emsi.casebridge.backend.entity.Client;
 import ma.emsi.casebridge.backend.entity.Dossier;
@@ -34,8 +37,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.Year;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Dossiers de recouvrement (US-04), garanties (US-05) et affectation à un agent (US-15).
@@ -70,8 +75,10 @@ public class DossierService {
         // Paramètres lus une seule fois pour toute la liste
         ReglesProcedure regles = parametreService.reglesProcedure();
         LocalDate aujourdhui = LocalDate.now();
+        Map<Long, List<FraisResponse>> fraisParDossier = fraisParDossier(dossiers);
         return dossiers.stream()
-                .map(d -> DossierResponse.from(d, TimerResponse.calculer(d, regles, aujourdhui)))
+                .map(d -> DossierResponse.from(d, TimerResponse.calculer(d, regles, aujourdhui),
+                        fraisParDossier.getOrDefault(d.getId(), List.of())))
                 .toList();
     }
 
@@ -83,7 +90,20 @@ public class DossierService {
     /** Réponse envoyée au frontend, avec le timer calculé à la date du jour (US-06). */
     public DossierResponse reponse(Dossier dossier) {
         return DossierResponse.from(dossier,
-                TimerResponse.calculer(dossier, parametreService.reglesProcedure(), LocalDate.now()));
+                TimerResponse.calculer(dossier, parametreService.reglesProcedure(), LocalDate.now()),
+                fraisRepository.findByDossierIdOrderByDateFraisDesc(dossier.getId()).stream()
+                        .map(FraisResponse::from)
+                        .toList());
+    }
+
+    private Map<Long, List<FraisResponse>> fraisParDossier(List<Dossier> dossiers) {
+        if (dossiers.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> dossierIds = dossiers.stream().map(Dossier::getId).toList();
+        return fraisRepository.findByDossierIdInOrderByDateFraisDesc(dossierIds).stream()
+                .collect(Collectors.groupingBy(f -> f.getDossier().getId(),
+                        Collectors.mapping(FraisResponse::from, Collectors.toList())));
     }
 
     /** Dossier que l'utilisateur a le droit de consulter (périmètre selon son rôle). */
@@ -161,6 +181,48 @@ public class DossierService {
                 dossier.getNumeroDossier() + " – " + requete.statutCloture()
                         + " – " + requete.justification().trim());
         return reponse(dossier);
+    }
+
+    /** L'avocat affecte son propre compte à un dossier confié à son cabinet. */
+    @Transactional
+    public DossierResponse affecterAvocat(Long id, AffectationAvocatRequest requete) {
+        Utilisateur utilisateur = utilisateurCourant.get();
+        if (utilisateur.getRole() != RoleUtilisateur.AVOCAT) {
+            throw new ForbiddenException("Seul un avocat peut affecter un avocat au dossier");
+        }
+
+        Dossier dossier = dossierModifiable(id, utilisateur);
+        if (dossier.getAvocatAssigne() != null) {
+            throw new BusinessException("Ce dossier est déjà affecté à un autre avocat");
+        }
+        Utilisateur avocat = utilisateurRepository.findById(requete.avocatId())
+                .orElseThrow(() -> new NotFoundException("Avocat introuvable"));
+        if (avocat.getRole() != RoleUtilisateur.AVOCAT || !avocat.isActif()
+                || avocat.getCabinet() == null
+                || !Objects.equals(avocat.getCabinet().getId(), dossier.getCabinet().getId())) {
+            throw new BusinessException("L'avocat doit être actif et rattaché au cabinet du dossier");
+        }
+
+        dossier.setAvocatAssigne(avocat);
+        auditService.enregistrer(utilisateur, "AFFECTATION_AVOCAT", "Dossier", id,
+                dossier.getNumeroDossier() + " affecté à " + avocat.getNom());
+        return reponse(dossier);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AvocatOptionResponse> avocatsDisponibles(Long id) {
+        Utilisateur utilisateur = utilisateurCourant.get();
+        if (utilisateur.getRole() != RoleUtilisateur.AVOCAT) {
+            throw new ForbiddenException("Seul un avocat peut consulter les avocats de ce dossier");
+        }
+        Dossier dossier = dossierLisible(id, utilisateur);
+        if (dossier.getAvocatAssigne() != null || dossier.getCabinet() == null) {
+            return List.of();
+        }
+        return utilisateurRepository.findByRoleAndActifTrueAndCabinetIdOrderByNomAsc(
+                        RoleUtilisateur.AVOCAT, dossier.getCabinet().getId()).stream()
+                .map(AvocatOptionResponse::from)
+                .toList();
     }
 
     /** US-15 : le Responsable Recouvrement confie le dossier à un agent actif. */

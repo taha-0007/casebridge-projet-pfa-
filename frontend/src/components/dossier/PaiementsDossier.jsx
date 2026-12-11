@@ -60,19 +60,28 @@ export default function PaiementsDossier({ dossier, paiements, role, onChange })
   const maximum = Math.max(0, Number(dossier.montantRestant) - enAttente)
   const peutSaisir = role === 'AGENT_RECOUVREMENT' && !estCloture(dossier.statut) && maximum > 0
 
+  const maximumPourSaisie = saisie?.paiement
+    ? Math.max(0, maximum + Number(saisie.paiement.montant))
+    : maximum
+
   const enregistrer = async (event) => {
     event.preventDefault()
     setEnvoi(true)
     setErreur('')
     try {
-      await api.post(`/dossiers/${dossier.id}/paiements`, {
+      const payload = {
         montant: saisie.montant === '' ? null : Number(saisie.montant),
         datePaiement: saisie.datePaiement || null,
-      })
+      }
+      if (saisie.paiement) {
+        await api.put(`/paiements/${saisie.paiement.id}`, payload)
+      } else {
+        await api.post(`/dossiers/${dossier.id}/paiements`, payload)
+      }
       setSaisie(null)
-      onChange(
-        "Le paiement est enregistré. Il diminuera le reste à recouvrer dès que le Contrôleur financier l'aura validé.",
-      )
+      onChange(saisie.paiement
+        ? 'Le paiement en attente a été modifié.'
+        : "Le paiement est enregistré. Il diminuera le reste à recouvrer dès que le Contrôleur financier l'aura validé.")
     } catch (err) {
       setErreur(messageErreur(err))
     } finally {
@@ -121,12 +130,16 @@ export default function PaiementsDossier({ dossier, paiements, role, onChange })
                 <TableCell>Statut</TableCell>
                 <TableCell>Saisi par</TableCell>
                 <TableCell>Validé par</TableCell>
+                {role === 'AGENT_RECOUVREMENT' && <TableCell align="right">Actions</TableCell>}
               </TableRow>
             </TableHead>
             <TableBody>
               {paiements.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={5} sx={{ color: 'text.secondary', py: 3, textAlign: 'center' }}>
+                  <TableCell
+                    colSpan={role === 'AGENT_RECOUVREMENT' ? 6 : 5}
+                    sx={{ color: 'text.secondary', py: 3, textAlign: 'center' }}
+                  >
                     Aucun paiement enregistré.
                   </TableCell>
                 </TableRow>
@@ -151,6 +164,25 @@ export default function PaiementsDossier({ dossier, paiements, role, onChange })
                   <TableCell>
                     <Trace nom={p.valideParNom} date={p.dateValidation} />
                   </TableCell>
+                  {role === 'AGENT_RECOUVREMENT' && (
+                    <TableCell align="right">
+                      {p.statut === 'SAISI' && (
+                        <Button
+                          size="small"
+                          onClick={() => {
+                            setErreur('')
+                            setSaisie({
+                              paiement: p,
+                              montant: String(p.montant),
+                              datePaiement: p.datePaiement,
+                            })
+                          }}
+                        >
+                          Modifier
+                        </Button>
+                      )}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>
@@ -161,7 +193,7 @@ export default function PaiementsDossier({ dossier, paiements, role, onChange })
       <Dialog open={Boolean(saisie)} onClose={() => setSaisie(null)} fullWidth maxWidth="sm">
         {saisie && (
           <form onSubmit={enregistrer} noValidate>
-            <DialogTitle>Saisir un paiement reçu</DialogTitle>
+            <DialogTitle>{saisie.paiement ? 'Modifier le paiement' : 'Saisir un paiement reçu'}</DialogTitle>
             <DialogContent>
               <Stack spacing={2} sx={{ pt: 1 }}>
                 {erreur && <Alert severity="error">{erreur}</Alert>}
@@ -172,8 +204,8 @@ export default function PaiementsDossier({ dossier, paiements, role, onChange })
                   onChange={(e) => setSaisie((s) => ({ ...s, montant: e.target.value }))}
                   required
                   autoFocus
-                  helperText={`Paiement partiel accepté. Maximum : ${formatMontant(maximum)}.`}
-                  slotProps={{ htmlInput: { min: 0.01, max: maximum, step: 0.01 } }}
+                  helperText={`Paiement partiel accepté. Maximum : ${formatMontant(maximumPourSaisie)}.`}
+                  slotProps={{ htmlInput: { min: 0.01, max: maximumPourSaisie, step: 0.01 } }}
                 />
                 <TextField
                   label="Date du paiement"
@@ -192,7 +224,7 @@ export default function PaiementsDossier({ dossier, paiements, role, onChange })
             <DialogActions sx={{ px: 3, pb: 2 }}>
               <Button onClick={() => setSaisie(null)}>Annuler</Button>
               <Button type="submit" variant="contained" disabled={envoi}>
-                Enregistrer
+                {saisie.paiement ? 'Enregistrer les modifications' : 'Enregistrer'}
               </Button>
             </DialogActions>
           </form>

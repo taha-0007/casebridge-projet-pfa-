@@ -26,10 +26,12 @@ export default function App() {
       <Route element={<RequireAuth />}>
         <Route path="/" element={<AppLayout />}>
           <Route index element={<Accueil />} />
+          <Route element={<RequireAuth roles={['ADMIN', 'RESPONSABLE_SERVICE']} />}>
+            <Route path="dashboard" element={<DashboardPage />} />
+          </Route>
           <Route element={<RequireAuth roles={['ADMIN']} />}>
             <Route path="utilisateurs" element={<UtilisateursPage />} />
             <Route path="audit" element={<AuditPage />} />
-            <Route path="dashboard" element={<DashboardPage />} />
           </Route>
           <Route element={<RequireAuth roles={['ADMIN', 'RESPONSABLE_SERVICE']} />}>
             <Route path="cabinets" element={<CabinetsPage />} />

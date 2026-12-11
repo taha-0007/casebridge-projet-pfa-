@@ -1,6 +1,7 @@
 package ma.emsi.casebridge.backend.web;
 
 import lombok.RequiredArgsConstructor;
+import ma.emsi.casebridge.backend.dto.DashboardResponsableResponse;
 import ma.emsi.casebridge.backend.dto.DashboardStatsResponse;
 import ma.emsi.casebridge.backend.service.DashboardService;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,5 +18,10 @@ public class DashboardController {
     @GetMapping("/stats")
     public DashboardStatsResponse statistiques() {
         return dashboardService.obtenirStatistiques();
+    }
+
+    @GetMapping("/responsable")
+    public DashboardResponsableResponse statistiquesResponsable() {
+        return dashboardService.obtenirStatistiquesResponsable();
     }
 }

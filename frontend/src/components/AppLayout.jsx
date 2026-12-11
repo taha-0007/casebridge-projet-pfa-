@@ -43,6 +43,10 @@ export default function AppLayout() {
     navigate('/login', { replace: true })
   }
 
+  const entreesMenu = menuPour(utilisateur.role).filter(
+    (entree) =>
+      utilisateur.role !== 'ADMIN' || !['/dossiers', '/clients'].includes(entree.to),
+  )
   const stylePapier = { width: LARGEUR_MENU, boxSizing: 'border-box', borderRight: '1px solid', borderColor: 'divider' }
 
   return (
@@ -93,7 +97,7 @@ export default function AppLayout() {
       >
         <Toolbar />
         <List sx={{ px: 1.5, py: 2 }}>
-          {menuPour(utilisateur.role).map((entree) => (
+          {entreesMenu.map((entree) => (
             <ListItemButton
               key={entree.to}
               component={NavLink}
