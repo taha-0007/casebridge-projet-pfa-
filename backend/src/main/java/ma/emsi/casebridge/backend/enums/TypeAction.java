@@ -10,5 +10,6 @@ public enum TypeAction {
     RELANCE_HUISSIER,
     ACTION_JUSTICE,
     DECISION_TRIBUNAL,
-    CLOTURE
+    CLOTURE,
+    NOTE_AGENT
 }

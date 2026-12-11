@@ -52,6 +52,9 @@ public class Dossier {
     @Column(length = 1000)
     private String justificationCloture;
 
+    @Column(length = 1000)
+    private String justificationTransfert;
+
     @ManyToOne
     @JoinColumn(name = "client_id", nullable = false)
     private Client client;

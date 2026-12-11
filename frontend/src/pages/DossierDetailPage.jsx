@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
   Alert,
@@ -19,8 +19,15 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material'
+import ArrowBackIcon from '@mui/icons-material/ArrowBack'
+import CheckCircleIcon from '@mui/icons-material/CheckCircle'
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
+import PaymentIcon from '@mui/icons-material/Payment'
+import BusinessCenterOutlinedIcon from '@mui/icons-material/BusinessCenterOutlined'
+import NoteAddOutlinedIcon from '@mui/icons-material/NoteAddOutlined'
 import api, { messageErreur } from '../api/client.js'
 import { useAuth } from '../auth/useAuth.js'
 import PageTitre from '../components/PageTitre.jsx'
@@ -102,6 +109,9 @@ export default function DossierDetailPage() {
   const [modification, setModification] = useState(null)
   const [nouvelleGarantie, setNouvelleGarantie] = useState(null)
   const [clotureFormulaire, setClotureFormulaire] = useState(null)
+  const [noteFormulaire, setNoteFormulaire] = useState(null)
+  const paiementRef = useRef(null)
+  const suiviProcedureRef = useRef(null)
   const [erreurFormulaire, setErreurFormulaire] = useState('')
   const [envoi, setEnvoi] = useState(false)
   const dossierId = dossier?.id
@@ -332,30 +342,99 @@ export default function DossierDetailPage() {
     }
   }
 
+  const ajouterNote = async (event) => {
+    event.preventDefault()
+    setEnvoi(true)
+    setErreurFormulaire('')
+    try {
+      await api.post(`/dossiers/${id}/notes`, { commentaire: noteFormulaire.trim() })
+      setNoteFormulaire(null)
+      apresAction('La note a été ajoutée à l’historique du dossier.')
+    } catch (err) {
+      setErreurFormulaire(messageErreur(err))
+    } finally {
+      setEnvoi(false)
+    }
+  }
+
   return (
     <>
       <PageTitre
         titre={`Dossier ${dossier.numeroDossier}`}
         sousTitre={`Client : ${dossier.clientNom}`}
         actions={
-          <>
-            <StatutChip statut={dossier.statut} size="medium" />
-            {peutModifier && (
-              <Button variant="contained" onClick={ouvrirModification}>
-                Modifier
-              </Button>
-            )}
-            {estResponsableService && !cloture && (
-              <Button variant="contained" color="error" onClick={ouvrirCloture}>
-                Clôturer le dossier
-              </Button>
-            )}
-            <Button variant="outlined" onClick={() => navigate('/dossiers')}>
-              ← Retour
-            </Button>
-          </>
+          <StatutChip statut={dossier.statut} size="medium" />
         }
       />
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 3 }}>
+        {peutModifier && (
+          <Button variant="contained" startIcon={<EditOutlinedIcon />} onClick={ouvrirModification}>
+            Modifier
+          </Button>
+        )}
+        {estAgent && !cloture && Number(dossier.montantRestant) - paiementsEnAttente > 0 && (
+          <Button
+            variant="contained"
+            startIcon={<PaymentIcon />}
+            onClick={() => paiementRef.current?.ouvrirSaisie()}
+          >
+            Saisir un paiement
+          </Button>
+        )}
+        {estAgent && !cloture && (
+          <Button
+            variant="contained"
+            startIcon={<NoteAddOutlinedIcon />}
+            onClick={() => {
+              setErreurFormulaire('')
+              setNoteFormulaire('')
+            }}
+          >
+            Ajouter une note
+          </Button>
+        )}
+        {estResponsableService && !cloture && (
+          <Button
+            variant="contained"
+            color="error"
+            startIcon={<CheckCircleIcon />}
+            onClick={ouvrirCloture}
+          >
+            Clôturer le dossier
+          </Button>
+        )}
+        {estResponsableService && !cloture && (
+          <Tooltip
+            title={
+              dossier.cabinetNom
+                ? 'Ce dossier est déjà confié à un cabinet.'
+                : dossier.statut === 'AMIABLE_RELANCE_2' && restant > 0
+                  ? ''
+                  : 'Un transfert forcé est possible avec une justification obligatoire.'
+            }
+          >
+            <Box component="span">
+              <Button
+                variant="contained"
+                color="secondary"
+                startIcon={<BusinessCenterOutlinedIcon />}
+                disabled={Boolean(dossier.cabinetNom)}
+                onClick={() => suiviProcedureRef.current?.ouvrirTransfert()}
+              >
+                Transférer au Cabinet
+              </Button>
+            </Box>
+          </Tooltip>
+        )}
+        <Button
+          variant="contained"
+          color="inherit"
+          startIcon={<ArrowBackIcon />}
+          onClick={() => navigate('/dossiers')}
+        >
+          Retour
+        </Button>
+      </Stack>
       {erreur && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setErreur('')}>
           {erreur}
@@ -373,48 +452,64 @@ export default function DossierDetailPage() {
       )}
 
       <Card variant="outlined" sx={{ mb: 3 }}>
-        <CardContent>
+        <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
           <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>
             Résumé financier
           </Typography>
           <Box
             sx={{
               display: 'grid',
-              gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' },
+              gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1.4fr) minmax(0, 2fr)' },
               gap: 2,
             }}
           >
-            {[
-              { libelle: 'Montant initial', valeur: formatMontant(dossier.montantInitial) },
-              { libelle: 'Total des frais (client)', valeur: formatMontant(fraisClient) },
-              { libelle: 'Total encaissé', valeur: formatMontant(paiementsValides) },
-              {
-                libelle: 'Reste à payer',
-                valeur: formatMontant(dossier.montantRestant),
-                important: true,
-              },
-            ].map((indicateur) => (
-              <Box
-                key={indicateur.libelle}
+            <Box
+              sx={{
+                p: { xs: 2, sm: 3 },
+                borderRadius: 2,
+                bgcolor: '#EFF6FF',
+                color: 'primary.main',
+              }}
+            >
+              <Typography variant="body2" color="text.secondary">
+                Reste à payer
+              </Typography>
+              <Typography
+                variant="h3"
                 sx={{
-                  p: 2,
-                  borderRadius: 2,
-                  bgcolor: indicateur.important ? 'primary.main' : 'action.hover',
-                  color: indicateur.important ? 'primary.contrastText' : 'text.primary',
+                  fontWeight: 800,
+                  color: 'primary.main',
+                  mt: 0.5,
+                  fontVariantNumeric: 'tabular-nums',
+                  overflowWrap: 'anywhere',
                 }}
               >
-                <Typography
-                  variant="body2"
-                  color={indicateur.important ? 'inherit' : 'text.secondary'}
-                  sx={{ opacity: indicateur.important ? 0.85 : 1 }}
-                >
-                  {indicateur.libelle}
-                </Typography>
-                <Typography variant={indicateur.important ? 'h4' : 'h6'} sx={{ fontWeight: 800, mt: 0.5 }}>
-                  {indicateur.valeur}
-                </Typography>
-              </Box>
-            ))}
+                {formatMontant(dossier.montantRestant)}
+              </Typography>
+            </Box>
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, minmax(0, 1fr))' },
+                gap: 2,
+                alignContent: 'center',
+              }}
+            >
+              {[
+                { libelle: 'Montant initial', valeur: formatMontant(dossier.montantInitial) },
+                { libelle: 'Total payé', valeur: formatMontant(paiementsValides) },
+                { libelle: 'Frais client', valeur: formatMontant(fraisClient) },
+              ].map((indicateur) => (
+                <Box key={indicateur.libelle}>
+                  <Typography variant="body2" color="text.secondary">
+                    {indicateur.libelle}
+                  </Typography>
+                  <Typography variant="h6" sx={{ fontWeight: 700, mt: 0.5, fontVariantNumeric: 'tabular-nums' }}>
+                    {indicateur.valeur}
+                  </Typography>
+                </Box>
+              ))}
+            </Box>
           </Box>
         </CardContent>
       </Card>
@@ -515,7 +610,13 @@ export default function DossierDetailPage() {
         </Card>
       </Box>
 
-      <SuiviProcedure dossier={dossier} actions={actions} role={utilisateur.role} onChange={apresAction} />
+      <SuiviProcedure
+        ref={suiviProcedureRef}
+        dossier={dossier}
+        actions={actions}
+        role={utilisateur.role}
+        onChange={apresAction}
+      />
 
       {estResponsableRecouvrement && !cloture && (
         <Card variant="outlined" sx={{ mb: 3 }}>
@@ -551,7 +652,13 @@ export default function DossierDetailPage() {
       )}
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '3fr 2fr' }, gap: 3, mb: 3 }}>
-        <PaiementsDossier dossier={dossier} paiements={paiements} role={utilisateur.role} onChange={apresAction} />
+        <PaiementsDossier
+          ref={paiementRef}
+          dossier={dossier}
+          paiements={paiements}
+          role={utilisateur.role}
+          onChange={apresAction}
+        />
         <FraisDossier dossier={dossier} frais={frais} role={utilisateur.role} onChange={apresAction} />
       </Box>
 
@@ -743,6 +850,46 @@ export default function DossierDetailPage() {
                 disabled={envoi || clotureFormulaire.justification.trim() === ''}
               >
                 Confirmer la clôture
+              </Button>
+            </DialogActions>
+          </form>
+        )}
+      </Dialog>
+
+      <Dialog
+        open={noteFormulaire !== null}
+        onClose={() => setNoteFormulaire(null)}
+        fullWidth
+        maxWidth="sm"
+      >
+        {noteFormulaire !== null && (
+          <form onSubmit={ajouterNote} noValidate>
+            <DialogTitle>Ajouter une note au dossier</DialogTitle>
+            <DialogContent>
+              <Stack spacing={2} sx={{ pt: 1 }}>
+                {erreurFormulaire && <Alert severity="error">{erreurFormulaire}</Alert>}
+                <TextField
+                  label="Note"
+                  value={noteFormulaire}
+                  onChange={(event) => setNoteFormulaire(event.target.value)}
+                  multiline
+                  minRows={4}
+                  maxRows={10}
+                  required
+                  autoFocus
+                  inputProps={{ maxLength: 1000 }}
+                  helperText={`${noteFormulaire.length}/1000`}
+                />
+              </Stack>
+            </DialogContent>
+            <DialogActions sx={{ px: 3, pb: 2 }}>
+              <Button onClick={() => setNoteFormulaire(null)}>Annuler</Button>
+              <Button
+                type="submit"
+                variant="contained"
+                disabled={envoi || !noteFormulaire.trim() || noteFormulaire.length > 1000}
+              >
+                Ajouter la note
               </Button>
             </DialogActions>
           </form>

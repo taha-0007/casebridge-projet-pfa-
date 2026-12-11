@@ -1,7 +1,30 @@
 import { Stack, Step, StepLabel, Stepper, Typography } from '@mui/material'
+import EmailOutlinedIcon from '@mui/icons-material/EmailOutlined'
+import BusinessCenterOutlinedIcon from '@mui/icons-material/BusinessCenterOutlined'
+import GavelIcon from '@mui/icons-material/Gavel'
+import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import { formatDateHeure } from '../../constants.js'
 
-const ETAPES = ['Amiable', 'Relance 1', 'Relance 2', 'Cabinet', 'Justice', 'Clôturé']
+const ETAPES = [
+  { label: 'Amiable', Icone: EmailOutlinedIcon },
+  { label: 'Relance 1', Icone: EmailOutlinedIcon },
+  { label: 'Relance 2', Icone: EmailOutlinedIcon },
+  { label: 'Cabinet', Icone: BusinessCenterOutlinedIcon },
+  { label: 'Justice', Icone: GavelIcon },
+  { label: 'Clôturé', Icone: CheckCircleIcon },
+]
+
+function IconeEtape({ icon, active, completed }) {
+  const { Icone } = ETAPES[Number(icon) - 1]
+  return (
+    <Icone
+      sx={{
+        fontSize: 22,
+        color: active || completed ? 'primary.main' : 'action.disabled',
+      }}
+    />
+  )
+}
 
 function etapeActive(statut) {
   switch (statut) {
@@ -26,8 +49,8 @@ export default function WorkflowStepper({ dossier }) {
     <Stack spacing={2} sx={{ pt: 1 }}>
       <Stepper activeStep={etapeActive(dossier.statut)} orientation="vertical">
         {ETAPES.map((etape) => (
-          <Step key={etape}>
-            <StepLabel>{etape}</StepLabel>
+          <Step key={etape.label}>
+            <StepLabel StepIconComponent={IconeEtape}>{etape.label}</StepLabel>
           </Step>
         ))}
       </Stepper>

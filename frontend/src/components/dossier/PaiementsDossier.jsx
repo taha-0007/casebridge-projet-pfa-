@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { forwardRef, useImperativeHandle, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import {
   Alert,
@@ -47,7 +47,7 @@ function Trace({ nom, date }) {
 }
 
 /** Paiements du dossier : saisie par l'agent (US-07) et suivi de leur validation par le Contrôleur (US-12). */
-export default function PaiementsDossier({ dossier, paiements, role, onChange }) {
+const PaiementsDossier = forwardRef(function PaiementsDossier({ dossier, paiements, role, onChange }, ref) {
   const [saisie, setSaisie] = useState(null)
   const [erreur, setErreur] = useState('')
   const [envoi, setEnvoi] = useState(false)
@@ -59,6 +59,19 @@ export default function PaiementsDossier({ dossier, paiements, role, onChange })
   // Ce que l'agent peut encore saisir : reste à recouvrer moins les paiements qui attendent leur validation
   const maximum = Math.max(0, Number(dossier.montantRestant) - enAttente)
   const peutSaisir = role === 'AGENT_RECOUVREMENT' && !estCloture(dossier.statut) && maximum > 0
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      ouvrirSaisie() {
+        if (peutSaisir) {
+          setErreur('')
+          setSaisie((courante) => courante ?? { montant: '', datePaiement: aujourdhui() })
+        }
+      },
+    }),
+    [peutSaisir],
+  )
 
   const maximumPourSaisie = saisie?.paiement
     ? Math.max(0, maximum + Number(saisie.paiement.montant))
@@ -73,6 +86,7 @@ export default function PaiementsDossier({ dossier, paiements, role, onChange })
         montant: saisie.montant === '' ? null : Number(saisie.montant),
         datePaiement: saisie.datePaiement || null,
       }
+
       if (saisie.paiement) {
         await api.put(`/paiements/${saisie.paiement.id}`, payload)
       } else {
@@ -96,17 +110,6 @@ export default function PaiementsDossier({ dossier, paiements, role, onChange })
           <Typography variant="h6" sx={{ fontWeight: 700, flexGrow: 1 }}>
             Paiements du client
           </Typography>
-          {peutSaisir && (
-            <Button
-              variant="outlined"
-              onClick={() => {
-                setErreur('')
-                setSaisie({ montant: '', datePaiement: aujourdhui() })
-              }}
-            >
-              Saisir un paiement
-            </Button>
-          )}
         </Box>
         {role === 'CONTROLEUR_FINANCIER' && enAttente > 0 && (
           <Alert
@@ -232,4 +235,6 @@ export default function PaiementsDossier({ dossier, paiements, role, onChange })
       </Dialog>
     </Card>
   )
-}
+})
+
+export default PaiementsDossier

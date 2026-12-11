@@ -256,9 +256,25 @@ export default function DossiersPage() {
         </TextField>
       </Stack>
 
-      <TableContainer component={Paper} variant="outlined">
+      <TableContainer
+        component={Paper}
+        elevation={0}
+        variant="outlined"
+        sx={{ borderColor: '#E2E8F0' }}
+      >
         <Table size="small">
-          <TableHead>
+          <TableHead
+            sx={{
+              bgcolor: '#F8FAFC',
+              '& .MuiTableCell-root': {
+                color: '#64748B',
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                textTransform: 'uppercase',
+                whiteSpace: 'nowrap',
+              },
+            }}
+          >
             <TableRow>
               <TableCell>N° de dossier</TableCell>
               <TableCell>Client</TableCell>
@@ -286,7 +302,10 @@ export default function DossiersPage() {
                 tabIndex={0}
                 onClick={() => navigate(`/dossiers/${d.id}`)}
                 onKeyDown={(e) => e.key === 'Enter' && navigate(`/dossiers/${d.id}`)}
-                sx={{ cursor: 'pointer' }}
+                sx={{
+                  cursor: 'pointer',
+                  '&:hover': { bgcolor: '#F8FAFC' },
+                }}
               >
                 <TableCell sx={{ fontWeight: 700, color: 'primary.main', whiteSpace: 'nowrap' }}>
                   {d.numeroDossier}

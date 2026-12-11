@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useState } from 'react'
 import {
   Alert,
   Box,
@@ -70,12 +70,13 @@ function explication(dossier) {
 }
 
 /** Timer de la phase amiable, relances (US-06), transfert au cabinet (US-08) et historique horodaté. */
-export default function SuiviProcedure({ dossier, actions, role, onChange }) {
+const SuiviProcedure = forwardRef(function SuiviProcedure({ dossier, actions, role, onChange }, ref) {
   const { utilisateur } = useAuth()
   const timer = dossier.timer
   const relance = timer && RELANCES[timer.etape]
   const peutRelancer = role === 'AGENT_RECOUVREMENT' && Boolean(relance)
-  const peutTransferer = role === 'RESPONSABLE_SERVICE' && timer?.etape === 'TRANSFERT'
+  const peutTransferer =
+    role === 'RESPONSABLE_SERVICE' && !estCloture(dossier.statut) && !dossier.cabinetNom
   const peutAjouterAction = utilisateur.role === 'AVOCAT' && !estCloture(dossier.statut)
   const typeRelanceActuelle =
     dossier.statut === 'AMIABLE_RELANCE_1'
@@ -91,6 +92,7 @@ export default function SuiviProcedure({ dossier, actions, role, onChange }) {
   const [actionFormulaire, setActionFormulaire] = useState(null)
   const [erreur, setErreur] = useState('')
   const [envoi, setEnvoi] = useState(false)
+  const [chargementCabinets, setChargementCabinets] = useState(false)
   const [maintenant, setMaintenant] = useState(0)
 
   useEffect(() => {
@@ -146,15 +148,28 @@ export default function SuiviProcedure({ dossier, actions, role, onChange }) {
     }
   }
 
-  const ouvrirTransfert = async () => {
+  const ouvrirTransfert = useCallback(async () => {
+    if (!peutTransferer) {
+      return
+    }
     setErreur('')
+    setChargementCabinets(true)
     try {
       const reponse = await api.get('/cabinets')
-      setTransfert({ cabinets: reponse.data, cabinetId: '' })
+      setTransfert({
+        cabinets: reponse.data,
+        cabinetId: '',
+        force: timer?.etape !== 'TRANSFERT',
+        justification: '',
+      })
     } catch (err) {
       setErreur(messageErreur(err))
+    } finally {
+      setChargementCabinets(false)
     }
-  }
+  }, [peutTransferer, timer?.etape])
+
+  useImperativeHandle(ref, () => ({ ouvrirTransfert }), [ouvrirTransfert])
 
   const transferer = async (event) => {
     event.preventDefault()
@@ -163,6 +178,7 @@ export default function SuiviProcedure({ dossier, actions, role, onChange }) {
     try {
       const reponse = await api.post(`/dossiers/${dossier.id}/transfert`, {
         cabinetId: transfert.cabinetId === '' ? null : Number(transfert.cabinetId),
+        justification: transfert.justification.trim() || null,
       })
       setTransfert(null)
       onChange(`Dossier transféré à ${reponse.data.cabinetNom} : il passe en phase contentieuse.`)
@@ -226,11 +242,6 @@ export default function SuiviProcedure({ dossier, actions, role, onChange }) {
               Annuler la relance
             </Button>
           </>
-        )}
-        {peutTransferer && (
-          <Button variant="contained" color="secondary" onClick={ouvrirTransfert}>
-            Transférer à un cabinet d'avocats
-          </Button>
         )}
         {peutAjouterAction && (
           <Button
@@ -317,6 +328,12 @@ export default function SuiviProcedure({ dossier, actions, role, onChange }) {
                   onChange={(e) => setTransfert((t) => ({ ...t, cabinetId: e.target.value }))}
                   required
                   autoFocus
+                  disabled={chargementCabinets || transfert.cabinets.length === 0}
+                  helperText={
+                    transfert.cabinets.length === 0
+                      ? 'Aucun cabinet disponible. Créez un cabinet avant le transfert.'
+                      : 'Sélectionnez le cabinet qui prendra en charge le dossier.'
+                  }
                 >
                   {transfert.cabinets.map((c) => (
                     <MenuItem key={c.id} value={c.id}>
@@ -325,16 +342,49 @@ export default function SuiviProcedure({ dossier, actions, role, onChange }) {
                     </MenuItem>
                   ))}
                 </TextField>
+                {transfert.force && (
+                  <>
+                    <Alert severity="error">
+                      Attention, la phase amiable n'est pas terminée. Une justification est obligatoire pour ce
+                      transfert forcé.
+                    </Alert>
+                    <TextField
+                      label="Justification du transfert forcé"
+                      value={transfert.justification}
+                      onChange={(event) =>
+                        setTransfert((courant) => ({ ...courant, justification: event.target.value }))
+                      }
+                      multiline
+                      minRows={3}
+                      maxRows={8}
+                      required
+                      inputProps={{ maxLength: 1000 }}
+                      helperText={`${transfert.justification.length}/1000`}
+                    />
+                  </>
+                )}
                 <Typography variant="body2" color="text.secondary">
                   Le dossier passera en phase contentieuse (« Contentieux – cabinet ») et sera visible par les avocats
-                  de ce cabinet. Honoraires : <strong>{formatMontant(timer.montantPrevu)}</strong>, créés une seule fois
-                  et payés par la banque : ils ne s'ajoutent pas à la dette du client.
+                  de ce cabinet. Les honoraires seront calculés et payés par la banque; ils ne s'ajoutent pas à la dette
+                  du client.
                 </Typography>
               </Stack>
             </DialogContent>
             <DialogActions sx={{ px: 3, pb: 2 }}>
               <Button onClick={fermer}>Annuler</Button>
-              <Button type="submit" variant="contained" color="secondary" disabled={envoi}>
+              <Button
+                type="submit"
+                variant="contained"
+                color="secondary"
+                disabled={
+                  envoi ||
+                  chargementCabinets ||
+                  !transfert.cabinetId ||
+                  transfert.cabinets.length === 0 ||
+                  (transfert.force &&
+                    (!transfert.justification.trim() || transfert.justification.length > 1000))
+                }
+              >
                 Transférer
               </Button>
             </DialogActions>
@@ -390,4 +440,6 @@ export default function SuiviProcedure({ dossier, actions, role, onChange }) {
       </Dialog>
     </Card>
   )
-}
+})
+
+export default SuiviProcedure

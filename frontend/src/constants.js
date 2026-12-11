@@ -75,6 +75,7 @@ export const TYPES_ACTION = {
   ACTION_JUSTICE: 'Action en justice',
   DECISION_TRIBUNAL: 'Décision du tribunal',
   CLOTURE: 'Clôture',
+  NOTE_AGENT: 'Note de l’agent',
 }
 
 export const TYPES_FRAIS = {

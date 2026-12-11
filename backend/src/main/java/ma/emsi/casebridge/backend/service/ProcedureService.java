@@ -103,6 +103,31 @@ public class ProcedureService {
         return ActionProcedureResponse.from(action);
     }
 
+    /** Enregistre une note interne de l'Agent dans l'historique du dossier. */
+    @Transactional
+    public ActionProcedureResponse ajouterNote(Long dossierId, String commentaire) {
+        Utilisateur agent = utilisateurCourant.get();
+        verifierAgent(agent);
+        Dossier dossier = dossierService.dossierModifiable(dossierId, agent);
+        if (commentaire == null || commentaire.isBlank()) {
+            throw new BusinessException("Le commentaire de la note est obligatoire");
+        }
+        String note = commentaire.trim();
+        if (note.length() > 1000) {
+            throw new BusinessException("La note ne doit pas dépasser 1000 caractères");
+        }
+
+        ActionProcedure action = new ActionProcedure();
+        action.setDossier(dossier);
+        action.setAuteur(agent);
+        action.setTypeAction(TypeAction.NOTE_AGENT);
+        action.setCommentaire(note);
+        action = actionRepository.save(action);
+        auditService.enregistrer(agent, "AJOUT_NOTE_AGENT", "Dossier", dossierId,
+                dossier.getNumeroDossier() + " – " + note);
+        return ActionProcedureResponse.from(action);
+    }
+
     /** Frais du dossier : à la charge du client (lettres, huissier) ou de la banque (honoraires). */
     @Transactional(readOnly = true)
     public List<FraisResponse> listerFrais(Long dossierId) {
@@ -258,15 +283,25 @@ public class ProcedureService {
      * ils ne s'ajoutent pas au reste à recouvrer du client.
      */
     @Transactional
-    public DossierResponse transferer(Long dossierId, TransfertRequest requete) {
+    public DossierResponse transfererAuCabinet(Long dossierId, TransfertRequest requete) {
         Utilisateur responsable = utilisateurCourant.get();
-        Dossier dossier = dossierService.dossierModifiable(dossierId, responsable);
-        if (dossier.getStatut() != StatutDossier.AMIABLE_RELANCE_2) {
-            throw new BusinessException(
-                    "Le transfert n'est possible qu'après la relance 2 (statut « Amiable – relance 2 »)");
+        if (responsable.getRole() != RoleUtilisateur.RESPONSABLE_SERVICE) {
+            throw new ForbiddenException("Seul le Responsable Service peut transférer un dossier au cabinet");
         }
-        if (dossier.getMontantRestant().signum() <= 0) {
-            throw new BusinessException("Le dossier est soldé : il ne peut pas passer au contentieux");
+        Dossier dossier = dossierService.dossierLisible(dossierId, responsable);
+        if (dossier.getStatut().estCloture()) {
+            throw new BusinessException("Un dossier clôturé ne peut pas être transféré");
+        }
+        if (dossier.getCabinet() != null || dossier.getStatut() == StatutDossier.CONTENTIEUX_CABINET) {
+            throw new BusinessException("Ce dossier est déjà confié à un cabinet");
+        }
+        String justification = requete.justification() == null ? null : requete.justification().trim();
+        if (justification != null && justification.isBlank()) {
+            justification = null;
+        }
+        if (dossier.getStatut() != StatutDossier.AMIABLE_RELANCE_2
+                && (justification == null || justification.isBlank())) {
+            throw new BusinessException("Une justification est obligatoire pour un transfert forcé");
         }
         if (fraisRepository.existsByDossierIdAndTypeFrais(dossierId, TypeFrais.HONORAIRES_AVOCAT)) {
             throw new BusinessException("Les honoraires de ce dossier ont déjà été créés");
@@ -277,14 +312,25 @@ public class ProcedureService {
 
         dossier.setCabinet(cabinet);
         dossier.setStatut(StatutDossier.CONTENTIEUX_CABINET);
+        dossier.setJustificationTransfert(justification);
         enregistrerAction(dossier, TypeAction.TRANSFERT_CABINET, responsable,
-                "Transfert au cabinet : " + cabinet.getNomCabinet());
+                "Transfert au cabinet : " + cabinet.getNomCabinet()
+                        + (justification != null && !justification.isBlank()
+                        ? " – justification : " + justification : ""));
         ajouterFrais(dossier, TypeFrais.HONORAIRES_AVOCAT, honoraires, false);
         dossierService.recalculerMontantRestant(dossier);
         auditService.enregistrer(responsable, "TRANSFERT_CABINET", "Dossier", dossierId,
                 dossier.getNumeroDossier() + " transféré à : " + cabinet.getNomCabinet()
-                        + " – honoraires " + Formats.montant(honoraires) + " à la charge de la banque");
+                        + " – honoraires " + Formats.montant(honoraires) + " à la charge de la banque"
+                        + (justification != null && !justification.isBlank()
+                        ? " – justification : " + justification : ""));
         return dossierService.reponse(dossier);
+    }
+
+    /** Alias conservé pour les appelants existants. */
+    @Transactional
+    public DossierResponse transferer(Long dossierId, TransfertRequest requete) {
+        return transfererAuCabinet(dossierId, requete);
     }
 
     private void enregistrerAction(Dossier dossier, TypeAction type, Utilisateur auteur, String commentaire) {

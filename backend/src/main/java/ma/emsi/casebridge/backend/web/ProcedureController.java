@@ -7,6 +7,7 @@ import ma.emsi.casebridge.backend.dto.ActionProcedureResponse;
 import ma.emsi.casebridge.backend.dto.DossierResponse;
 import ma.emsi.casebridge.backend.dto.FraisManuelRequest;
 import ma.emsi.casebridge.backend.dto.FraisResponse;
+import ma.emsi.casebridge.backend.dto.NoteAgentRequest;
 import ma.emsi.casebridge.backend.dto.TransfertRequest;
 import ma.emsi.casebridge.backend.service.ProcedureService;
 import org.springframework.http.HttpStatus;
@@ -31,6 +32,13 @@ public class ProcedureController {
     @GetMapping("/actions")
     public List<ActionProcedureResponse> actions(@PathVariable("id") Long id) {
         return procedureService.listerActions(id);
+    }
+
+    @PostMapping("/notes")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ActionProcedureResponse ajouterNote(@PathVariable("id") Long id,
+                                               @Valid @RequestBody NoteAgentRequest requete) {
+        return procedureService.ajouterNote(id, requete.commentaire());
     }
 
     @PostMapping("/actions")
@@ -75,6 +83,6 @@ public class ProcedureController {
     /** Passage au contentieux, réservé au Responsable Service. */
     @PostMapping("/transfert")
     public DossierResponse transferer(@PathVariable("id") Long id, @Valid @RequestBody TransfertRequest requete) {
-        return procedureService.transferer(id, requete);
+        return procedureService.transfererAuCabinet(id, requete);
     }
 }
