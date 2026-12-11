@@ -36,13 +36,13 @@ export default function App() {
           <Route element={<RequireAuth roles={['ADMIN', 'RESPONSABLE_SERVICE']} />}>
             <Route path="cabinets" element={<CabinetsPage />} />
           </Route>
-          <Route element={<RequireAuth roles={PROFILS_METIER} />}>
+          <Route element={<RequireAuth roles={PROFILS_METIER} adminRedirectToDashboard />}>
             <Route path="clients" element={<ClientsPage />} />
           </Route>
           <Route element={<RequireAuth roles={['CONTROLEUR_FINANCIER']} />}>
             <Route path="paiements" element={<PaiementsPage />} />
           </Route>
-          <Route element={<RequireAuth roles={[...PROFILS_METIER, 'AVOCAT']} />}>
+          <Route element={<RequireAuth roles={[...PROFILS_METIER, 'AVOCAT']} adminRedirectToDashboard />}>
             <Route path="dossiers" element={<DossiersPage />} />
             <Route path="dossiers/:id" element={<DossierDetailPage />} />
           </Route>

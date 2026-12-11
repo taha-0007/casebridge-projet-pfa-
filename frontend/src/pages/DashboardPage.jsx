@@ -9,6 +9,10 @@ import {
   Grid,
   Typography,
 } from '@mui/material'
+import FolderIcon from '@mui/icons-material/Folder'
+import GavelIcon from '@mui/icons-material/Gavel'
+import MonetizationOnIcon from '@mui/icons-material/MonetizationOn'
+import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import { useNavigate } from 'react-router-dom'
 import api, { messageErreur } from '../api/client.js'
 import { useAuth } from '../auth/useAuth.js'
@@ -37,47 +41,47 @@ export default function DashboardPage() {
           {
             titre: 'Dossiers amiables',
             valeur: stats.dossiersAmiables,
-            icone: '📁',
+            icone: <FolderIcon />,
             statut: 'AMIABLE',
           },
           {
             titre: 'Dossiers contentieux',
             valeur: stats.dossiersContentieux,
-            icone: '⚖️',
+            icone: <GavelIcon />,
             statut: 'CONTENTIEUX_CABINET',
           },
           {
             titre: 'Dossiers clôturés',
             valeur: stats.dossiersClotures,
-            icone: '✅',
+            icone: <CheckCircleIcon />,
             statut: 'CLOTURE_SOLDE',
           },
           {
             titre: 'Montant initial total',
             valeur: formatMontant(stats.montantInitialTotal),
-            icone: '📊',
+            icone: <MonetizationOnIcon />,
             statut: 'TOUS',
           },
           {
             titre: 'Montant total recouvré',
             valeur: formatMontant(stats.montantTotalRecouvre),
-            icone: '💰',
+            icone: <MonetizationOnIcon />,
             statut: 'TOUS',
           },
         ]
       : [
-          { titre: 'Dossiers totaux', valeur: stats.totalDossiers, icone: '📁' },
+          { titre: 'Dossiers totaux', valeur: stats.totalDossiers, icone: <FolderIcon /> },
           {
             titre: 'Dossiers en contentieux',
             valeur: stats.dossiersContentieux,
-            icone: '⚖️',
+            icone: <GavelIcon />,
           },
           {
             titre: 'Montant total recouvré',
             valeur: formatMontant(stats.montantTotalRecouvre),
-            icone: '💰',
+            icone: <MonetizationOnIcon />,
           },
-          { titre: 'Dossiers clôturés', valeur: stats.dossiersClotures, icone: '✅' },
+          { titre: 'Dossiers clôturés', valeur: stats.dossiersClotures, icone: <CheckCircleIcon /> },
         ]
     : []
 
@@ -111,9 +115,9 @@ export default function DashboardPage() {
                   sx={{ height: '100%' }}
                 >
                   <CardContent>
-                    <Typography sx={{ fontSize: 30, mb: 1 }} aria-hidden="true">
+                    <Box sx={{ color: 'primary.main', fontSize: 30, mb: 1, '& svg': { fontSize: 'inherit' } }} aria-hidden="true">
                       {carte.icone}
-                    </Typography>
+                    </Box>
                     <Typography variant="body2" color="text.secondary">
                       {carte.titre}
                     </Typography>

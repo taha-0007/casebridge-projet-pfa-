@@ -71,10 +71,12 @@ export default function AppLayout() {
     navigate('/login', { replace: true })
   }
 
-  const entreesMenu = menuPour(utilisateur.role).filter(
-    (entree) =>
-      utilisateur.role !== 'ADMIN' || !['/dossiers', '/clients'].includes(entree.to),
-  )
+  const entreesMenu = menuPour(utilisateur.role).filter((entree) => {
+    if (utilisateur.role === 'ADMIN' && ['/dossiers', '/clients'].includes(entree.to)) {
+      return false
+    }
+    return true
+  })
   const stylePapier = {
     width: LARGEUR_MENU,
     boxSizing: 'border-box',
