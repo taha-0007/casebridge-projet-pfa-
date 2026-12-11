@@ -172,7 +172,6 @@ export function menuPour(role) {
   switch (role) {
     case 'ADMIN':
       return [
-        { to: '/dashboard', label: 'Tableau de bord' },
         { to: '/utilisateurs', label: 'Utilisateurs' },
         { to: '/cabinets', label: "Cabinets d'avocats" },
         { to: '/audit', label: "Journal d'audit" },
@@ -208,7 +207,7 @@ export function menuPour(role) {
 /** Page d'accueil après connexion : le Contrôleur financier arrive sur sa file de validation. */
 export function accueilPour(role) {
   if (role === 'ADMIN') {
-    return '/dashboard'
+    return '/utilisateurs'
   }
   if (role === 'RESPONSABLE_SERVICE') {
     return '/dashboard'

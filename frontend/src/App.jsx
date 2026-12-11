@@ -26,7 +26,7 @@ export default function App() {
       <Route element={<RequireAuth />}>
         <Route path="/" element={<AppLayout />}>
           <Route index element={<Accueil />} />
-          <Route element={<RequireAuth roles={['ADMIN', 'RESPONSABLE_SERVICE']} />}>
+          <Route element={<RequireAuth roles={['RESPONSABLE_SERVICE']} adminRedirectTo="/utilisateurs" />}>
             <Route path="dashboard" element={<DashboardPage />} />
           </Route>
           <Route element={<RequireAuth roles={['ADMIN']} />}>
@@ -36,13 +36,13 @@ export default function App() {
           <Route element={<RequireAuth roles={['ADMIN', 'RESPONSABLE_SERVICE']} />}>
             <Route path="cabinets" element={<CabinetsPage />} />
           </Route>
-          <Route element={<RequireAuth roles={PROFILS_METIER} adminRedirectToDashboard />}>
+          <Route element={<RequireAuth roles={PROFILS_METIER} adminRedirectTo="/dashboard" />}>
             <Route path="clients" element={<ClientsPage />} />
           </Route>
           <Route element={<RequireAuth roles={['CONTROLEUR_FINANCIER']} />}>
             <Route path="paiements" element={<PaiementsPage />} />
           </Route>
-          <Route element={<RequireAuth roles={[...PROFILS_METIER, 'AVOCAT']} adminRedirectToDashboard />}>
+          <Route element={<RequireAuth roles={[...PROFILS_METIER, 'AVOCAT']} adminRedirectTo="/dashboard" />}>
             <Route path="dossiers" element={<DossiersPage />} />
             <Route path="dossiers/:id" element={<DossierDetailPage />} />
           </Route>

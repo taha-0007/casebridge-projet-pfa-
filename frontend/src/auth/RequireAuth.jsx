@@ -6,7 +6,7 @@ import { useAuth } from './useAuth.js'
  * Protège un groupe de routes : il faut être connecté et, si `roles` est fourni, avoir l'un de ces rôles.
  * Le backend vérifie aussi les droits : cette protection sert seulement l'ergonomie.
  */
-export default function RequireAuth({ roles, adminRedirectToDashboard = false }) {
+export default function RequireAuth({ roles, adminRedirectTo }) {
   const { utilisateur, chargement } = useAuth()
 
   if (chargement) {
@@ -20,8 +20,7 @@ export default function RequireAuth({ roles, adminRedirectToDashboard = false })
     return <Navigate to="/login" replace />
   }
   if (roles && !roles.includes(utilisateur.role)) {
-    const destination =
-      adminRedirectToDashboard && utilisateur.role === 'ADMIN' ? '/dashboard' : '/'
+    const destination = utilisateur.role === 'ADMIN' && adminRedirectTo ? adminRedirectTo : '/'
     return <Navigate to={destination} replace />
   }
   return <Outlet />

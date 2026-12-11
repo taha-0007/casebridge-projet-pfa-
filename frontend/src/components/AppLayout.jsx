@@ -72,7 +72,7 @@ export default function AppLayout() {
   }
 
   const entreesMenu = menuPour(utilisateur.role).filter((entree) => {
-    if (utilisateur.role === 'ADMIN' && ['/dossiers', '/clients'].includes(entree.to)) {
+    if (utilisateur.role === 'ADMIN' && ['/dashboard', '/dossiers', '/clients'].includes(entree.to)) {
       return false
     }
     return true

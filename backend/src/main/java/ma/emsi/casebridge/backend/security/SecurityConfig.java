@@ -56,9 +56,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/utilisateurs/**").hasRole("ADMIN")
                         // US-02 : journal d'audit
                         .requestMatchers("/api/audit/**").hasRole("ADMIN")
-                        // Tableau de bord Responsable Service, puis celui de l'Administrateur
-                        .requestMatchers("/api/dashboard/responsable").hasRole("RESPONSABLE_SERVICE")
-                        .requestMatchers("/api/dashboard/**").hasRole("ADMIN")
+                        // Toutes les statistiques du tableau de bord sont réservées au Responsable Service
+                        .requestMatchers("/api/dashboard/**").hasRole("RESPONSABLE_SERVICE")
 
                         // US-16 : cabinets d'avocats (consultés aussi par le Responsable Service pour le transfert)
                         .requestMatchers(HttpMethod.GET, "/api/cabinets/**").hasAnyRole("ADMIN", "RESPONSABLE_SERVICE")
