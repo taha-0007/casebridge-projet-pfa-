@@ -88,6 +88,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/dossiers/*/frais")
                         .hasAnyRole("AGENT_RECOUVREMENT", "AVOCAT")
 
+                        // Notes internes créées par l'Agent de recouvrement
+                        .requestMatchers(HttpMethod.POST, "/api/dossiers/*/notes").hasRole("AGENT_RECOUVREMENT")
+
                         // US-04 à US-07 : dossiers, garanties, relances et saisie des paiements
                         // (lecture selon le périmètre de chaque rôle, écriture par l'Agent en charge du dossier)
                         // ADMIN est volontairement absent de ces rôles et n'accède à aucune route dossier.

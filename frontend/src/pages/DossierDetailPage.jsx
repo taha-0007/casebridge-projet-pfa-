@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
   Alert,
+  Avatar,
   Box,
   Button,
   Card,
@@ -27,7 +28,6 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import PaymentIcon from '@mui/icons-material/Payment'
 import BusinessCenterOutlinedIcon from '@mui/icons-material/BusinessCenterOutlined'
-import NoteAddOutlinedIcon from '@mui/icons-material/NoteAddOutlined'
 import api, { messageErreur } from '../api/client.js'
 import { useAuth } from '../auth/useAuth.js'
 import PageTitre from '../components/PageTitre.jsx'
@@ -109,7 +109,8 @@ export default function DossierDetailPage() {
   const [modification, setModification] = useState(null)
   const [nouvelleGarantie, setNouvelleGarantie] = useState(null)
   const [clotureFormulaire, setClotureFormulaire] = useState(null)
-  const [noteFormulaire, setNoteFormulaire] = useState(null)
+  const [noteCommentaire, setNoteCommentaire] = useState('')
+  const [erreurNote, setErreurNote] = useState('')
   const paiementRef = useRef(null)
   const suiviProcedureRef = useRef(null)
   const [erreurFormulaire, setErreurFormulaire] = useState('')
@@ -225,6 +226,7 @@ export default function DossierDetailPage() {
     paiements.filter((p) => p.statut === 'SAISI'),
     'montant',
   )
+  const notes = actions.filter((action) => action.typeAction === 'NOTE_AGENT')
 
   const ouvrirModification = () => {
     setErreurFormulaire('')
@@ -345,13 +347,13 @@ export default function DossierDetailPage() {
   const ajouterNote = async (event) => {
     event.preventDefault()
     setEnvoi(true)
-    setErreurFormulaire('')
+    setErreurNote('')
     try {
-      await api.post(`/dossiers/${id}/notes`, { commentaire: noteFormulaire.trim() })
-      setNoteFormulaire(null)
-      apresAction('La note a été ajoutée à l’historique du dossier.')
+      await api.post(`/dossiers/${id}/notes`, { commentaire: noteCommentaire.trim() })
+      setNoteCommentaire('')
+      apresAction('La note a été publiée.')
     } catch (err) {
-      setErreurFormulaire(messageErreur(err))
+      setErreurNote(messageErreur(err))
     } finally {
       setEnvoi(false)
     }
@@ -379,18 +381,6 @@ export default function DossierDetailPage() {
             onClick={() => paiementRef.current?.ouvrirSaisie()}
           >
             Saisir un paiement
-          </Button>
-        )}
-        {estAgent && !cloture && (
-          <Button
-            variant="contained"
-            startIcon={<NoteAddOutlinedIcon />}
-            onClick={() => {
-              setErreurFormulaire('')
-              setNoteFormulaire('')
-            }}
-          >
-            Ajouter une note
           </Button>
         )}
         {estResponsableService && !cloture && (
@@ -617,6 +607,98 @@ export default function DossierDetailPage() {
         role={utilisateur.role}
         onChange={apresAction}
       />
+
+      <Card variant="outlined" sx={{ mb: 3 }}>
+        <CardContent>
+          <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>
+            Notes internes
+          </Typography>
+          <Stack spacing={2} sx={{ mb: estAgent && !cloture ? 3 : 0 }}>
+            {notes.length === 0 && (
+              <Typography variant="body2" color="text.secondary">
+                Aucune note interne pour le moment.
+              </Typography>
+            )}
+            {notes.map((note) => (
+              <Box
+                key={note.id}
+                sx={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 1.5,
+                }}
+              >
+                <Avatar sx={{ width: 36, height: 36, bgcolor: 'primary.main', fontSize: 14 }}>
+                  {note.auteurNom
+                    .trim()
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((partie) => partie[0]?.toUpperCase())
+                    .join('')}
+                </Avatar>
+                <Box
+                  sx={{
+                    flex: 1,
+                    minWidth: 0,
+                    p: 1.5,
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    borderRadius: 2,
+                    bgcolor: 'background.default',
+                  }}
+                >
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: 1,
+                      mb: 0.75,
+                    }}
+                  >
+                    <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                      {note.auteurNom}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {formatDateHeure(note.dateAction)}
+                    </Typography>
+                  </Box>
+                  <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                    {note.commentaire}
+                  </Typography>
+                </Box>
+              </Box>
+            ))}
+          </Stack>
+          {estAgent && !cloture && (
+            <Box component="form" onSubmit={ajouterNote}>
+              <Stack spacing={1.5}>
+                {erreurNote && <Alert severity="error">{erreurNote}</Alert>}
+                <TextField
+                  label="Ajouter une note interne"
+                  value={noteCommentaire}
+                  onChange={(event) => setNoteCommentaire(event.target.value)}
+                  multiline
+                  minRows={3}
+                  maxRows={8}
+                  required
+                  inputProps={{ maxLength: 1000 }}
+                  helperText={`${noteCommentaire.length}/1000`}
+                />
+                <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    disabled={envoi || !noteCommentaire.trim() || noteCommentaire.length > 1000}
+                  >
+                    Publier la note
+                  </Button>
+                </Box>
+              </Stack>
+            </Box>
+          )}
+        </CardContent>
+      </Card>
 
       {estResponsableRecouvrement && !cloture && (
         <Card variant="outlined" sx={{ mb: 3 }}>
@@ -856,45 +938,6 @@ export default function DossierDetailPage() {
         )}
       </Dialog>
 
-      <Dialog
-        open={noteFormulaire !== null}
-        onClose={() => setNoteFormulaire(null)}
-        fullWidth
-        maxWidth="sm"
-      >
-        {noteFormulaire !== null && (
-          <form onSubmit={ajouterNote} noValidate>
-            <DialogTitle>Ajouter une note au dossier</DialogTitle>
-            <DialogContent>
-              <Stack spacing={2} sx={{ pt: 1 }}>
-                {erreurFormulaire && <Alert severity="error">{erreurFormulaire}</Alert>}
-                <TextField
-                  label="Note"
-                  value={noteFormulaire}
-                  onChange={(event) => setNoteFormulaire(event.target.value)}
-                  multiline
-                  minRows={4}
-                  maxRows={10}
-                  required
-                  autoFocus
-                  inputProps={{ maxLength: 1000 }}
-                  helperText={`${noteFormulaire.length}/1000`}
-                />
-              </Stack>
-            </DialogContent>
-            <DialogActions sx={{ px: 3, pb: 2 }}>
-              <Button onClick={() => setNoteFormulaire(null)}>Annuler</Button>
-              <Button
-                type="submit"
-                variant="contained"
-                disabled={envoi || !noteFormulaire.trim() || noteFormulaire.length > 1000}
-              >
-                Ajouter la note
-              </Button>
-            </DialogActions>
-          </form>
-        )}
-      </Dialog>
     </>
   )
 }

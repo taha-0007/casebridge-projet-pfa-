@@ -78,13 +78,15 @@ const SuiviProcedure = forwardRef(function SuiviProcedure({ dossier, actions, ro
   const peutTransferer =
     role === 'RESPONSABLE_SERVICE' && !estCloture(dossier.statut) && !dossier.cabinetNom
   const peutAjouterAction = utilisateur.role === 'AVOCAT' && !estCloture(dossier.statut)
+  const actionsProcedure = actions.filter((action) => action.typeAction !== 'NOTE_AGENT')
   const typeRelanceActuelle =
     dossier.statut === 'AMIABLE_RELANCE_1'
       ? 'RELANCE_1'
       : dossier.statut === 'AMIABLE_RELANCE_2'
         ? 'RELANCE_2'
         : null
-  const derniereRelance = actions[0]?.typeAction === typeRelanceActuelle ? actions[0] : null
+  const derniereRelance =
+    actionsProcedure[0]?.typeAction === typeRelanceActuelle ? actionsProcedure[0] : null
   const dateDerniereRelance = derniereRelance ? Date.parse(derniereRelance.dateAction) : NaN
 
   const [confirmation, setConfirmation] = useState(false)
@@ -266,14 +268,14 @@ const SuiviProcedure = forwardRef(function SuiviProcedure({ dossier, actions, ro
               </TableRow>
             </TableHead>
             <TableBody>
-              {actions.length === 0 && (
+              {actionsProcedure.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={4} sx={{ color: 'text.secondary', py: 3, textAlign: 'center' }}>
                     Aucune étape pour le moment : aucune relance n'a encore été envoyée.
                   </TableCell>
                 </TableRow>
               )}
-              {actions.map((a) => (
+              {actionsProcedure.map((a) => (
                 <TableRow key={a.id}>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDateHeure(a.dateAction)}</TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>{TYPES_ACTION[a.typeAction] ?? a.typeAction}</TableCell>
