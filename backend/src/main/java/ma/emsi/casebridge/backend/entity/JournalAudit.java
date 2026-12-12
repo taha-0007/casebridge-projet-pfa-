@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import ma.emsi.casebridge.backend.enums.RoleUtilisateur;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
@@ -41,4 +42,14 @@ public class JournalAudit {
     @ManyToOne
     @JoinColumn(name = "utilisateur_id")
     private Utilisateur utilisateur;
+
+    @Column(name = "nom_auteur")
+    private String nomAuteur;
+
+    @Column(name = "email_auteur")
+    private String emailAuteur;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role_auteur")
+    private RoleUtilisateur roleAuteur;
 }

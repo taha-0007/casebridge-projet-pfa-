@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
@@ -74,9 +75,10 @@ public class PaiementService {
         paiement.setStatut(StatutPaiement.SAISI);
         paiement.setSaisiPar(agent);
         paiementRepository.save(paiement);
-        auditService.enregistrer(agent, "SAISIE_PAIEMENT", "Dossier", dossierId,
+        auditService.enregistrer(agent, "SAISIE_PAIEMENT", "Paiement", paiement.getId(),
                 dossier.getNumeroDossier() + " – " + Formats.montant(requete.montant()) + " payés le "
-                        + Formats.date(requete.datePaiement()) + " – en attente de validation");
+                        + Formats.date(requete.datePaiement()) + " – saisie par " + agent.getNom()
+                        + " – en attente de validation");
         return PaiementResponse.from(paiement);
     }
 
@@ -104,12 +106,15 @@ public class PaiementService {
                     + Formats.montant(maximum.max(BigDecimal.ZERO)));
         }
 
+        BigDecimal ancienMontant = paiement.getMontant();
+        LocalDate ancienneDate = paiement.getDatePaiement();
         paiement.setMontant(requete.montant());
         paiement.setDatePaiement(requete.datePaiement());
-        auditService.enregistrer(agent, "MODIFICATION_PAIEMENT", "Dossier", dossier.getId(),
-                dossier.getNumeroDossier() + " – paiement " + id + " modifié : "
-                        + Formats.montant(requete.montant()) + " payés le "
-                        + Formats.date(requete.datePaiement()));
+        auditService.enregistrer(agent, "MODIFICATION_PAIEMENT", "Paiement", paiement.getId(),
+                dossier.getNumeroDossier() + ": paiement " + id + ", montant "
+                        + Formats.montant(ancienMontant) + " -> " + Formats.montant(paiement.getMontant())
+                        + ", date " + Formats.date(ancienneDate) + " -> " + Formats.date(paiement.getDatePaiement())
+                        + ", statut " + paiement.getStatut());
         return PaiementResponse.from(paiement);
     }
 
@@ -136,6 +141,9 @@ public class PaiementService {
             throw new BusinessException("Ce paiement dépasse le reste à recouvrer du dossier ("
                     + Formats.montant(dossier.getMontantRestant()) + ") : il ne peut pas être validé");
         }
+        BigDecimal ancienMontantRestant = dossier.getMontantRestant();
+        StatutDossier ancienStatutDossier = dossier.getStatut();
+        StatutPaiement ancienStatutPaiement = paiement.getStatut();
         paiement.setStatut(StatutPaiement.VALIDE);
         paiement.setValidePar(controleur);
         paiement.setDateValidation(LocalDateTime.now());
@@ -145,11 +153,17 @@ public class PaiementService {
             dossier.setDateCloture(LocalDateTime.now());
             dossier.setJustificationCloture("Paiement intégral validé");
             auditService.enregistrer(controleur, "CLOTURE_SOLDE_DOSSIER", "Dossier", dossier.getId(),
-                    dossier.getNumeroDossier() + " – Paiement intégral validé");
+                    dossier.getNumeroDossier() + ": statut " + ancienStatutDossier + " -> " + dossier.getStatut()
+                            + ", solde " + Formats.montant(ancienMontantRestant) + " -> "
+                            + Formats.montant(dossier.getMontantRestant())
+                            + ", justification: Paiement intégral validé");
         }
-        auditService.enregistrer(controleur, "VALIDATION_PAIEMENT", "Dossier", dossier.getId(),
-                dossier.getNumeroDossier() + " – " + Formats.montant(paiement.getMontant()) + " saisis par "
-                        + paiement.getSaisiPar().getNom() + " – reste à recouvrer "
+        auditService.enregistrer(controleur, "VALIDATION_PAIEMENT", "Paiement", paiement.getId(),
+                dossier.getNumeroDossier() + ": paiement " + paiement.getId() + ", statut " + ancienStatutPaiement
+                        + " -> " + paiement.getStatut() + ", montant " + Formats.montant(paiement.getMontant())
+                        + ", saisi par " + paiement.getSaisiPar().getNom() + " (id="
+                        + paiement.getSaisiPar().getId() + "), reste à recouvrer "
+                        + Formats.montant(ancienMontantRestant) + " -> "
                         + Formats.montant(dossier.getMontantRestant()));
         return PaiementResponse.from(paiement);
     }
@@ -176,10 +190,12 @@ public class PaiementService {
         Utilisateur controleur = utilisateurCourant.get();
         Paiement paiement = paiementAControler(paiementId, controleur);
         Dossier dossier = paiement.getDossier();
-        String details = dossier.getNumeroDossier() + " – " + Formats.montant(paiement.getMontant()) + " saisis par "
-                + paiement.getSaisiPar().getNom() + " – motif : " + requete.motif().trim();
+        String details = dossier.getNumeroDossier() + ": paiement " + paiement.getId() + ", montant "
+                + Formats.montant(paiement.getMontant()) + ", date " + Formats.date(paiement.getDatePaiement())
+                + ", statut " + paiement.getStatut() + ", saisi par " + paiement.getSaisiPar().getNom()
+                + " (id=" + paiement.getSaisiPar().getId() + "), refusé; motif: " + requete.motif().trim();
         paiementRepository.delete(paiement);
-        auditService.enregistrer(controleur, "REFUS_PAIEMENT", "Dossier", dossier.getId(), details);
+        auditService.enregistrer(controleur, "REFUS_PAIEMENT", "Paiement", paiement.getId(), details);
     }
 
     private Paiement paiementAControler(Long paiementId, Utilisateur controleur) {

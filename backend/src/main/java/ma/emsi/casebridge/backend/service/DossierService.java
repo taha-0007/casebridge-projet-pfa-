@@ -150,6 +150,8 @@ public class DossierService {
         if (dossier.getStatut() != StatutDossier.AMIABLE) {
             throw new BusinessException("Le montant et l'échéance ne sont modifiables qu'avant la première relance");
         }
+        BigDecimal ancienMontant = dossier.getMontantInitial();
+        LocalDate ancienneEcheance = dossier.getDateEcheance();
         dossier.setMontantInitial(requete.montantInitial());
         dossier.setDateEcheance(requete.dateEcheance());
         recalculerMontantRestant(dossier);
@@ -157,8 +159,10 @@ public class DossierService {
             throw new BusinessException("Le montant initial ne peut pas être inférieur aux paiements déjà validés");
         }
         auditService.enregistrer(agent, "MODIFICATION_DOSSIER", "Dossier", id,
-                dossier.getNumeroDossier() + " – montant initial " + Formats.montant(dossier.getMontantInitial())
-                        + ", échéance " + Formats.date(dossier.getDateEcheance()));
+                dossier.getNumeroDossier() + ": montant initial " + Formats.montant(ancienMontant) + " -> "
+                        + Formats.montant(dossier.getMontantInitial()) + ", échéance "
+                        + Formats.date(ancienneEcheance) + " -> " + Formats.date(dossier.getDateEcheance())
+                        + ", montant restant recalculé à " + Formats.montant(dossier.getMontantRestant()));
         return reponse(dossier);
     }
 
@@ -174,12 +178,14 @@ public class DossierService {
         }
 
         Dossier dossier = trouver(id);
+        StatutDossier ancienStatut = dossier.getStatut();
         dossier.setStatut(requete.statutCloture());
         dossier.setDateCloture(LocalDateTime.now());
         dossier.setJustificationCloture(requete.justification().trim());
         auditService.enregistrer(responsable, "CLOTURE_DOSSIER", "Dossier", id,
-                dossier.getNumeroDossier() + " – " + requete.statutCloture()
-                        + " – " + requete.justification().trim());
+                dossier.getNumeroDossier() + ": statut " + ancienStatut + " -> " + requete.statutCloture()
+                        + ", clôturé le " + dossier.getDateCloture() + ", justification: "
+                        + requete.justification().trim());
         return reponse(dossier);
     }
 
@@ -205,7 +211,9 @@ public class DossierService {
 
         dossier.setAvocatAssigne(avocat);
         auditService.enregistrer(utilisateur, "AFFECTATION_AVOCAT", "Dossier", id,
-                dossier.getNumeroDossier() + " affecté à " + avocat.getNom());
+                dossier.getNumeroDossier() + ": avocat " + avocat.getNom() + " (id=" + avocat.getId()
+                        + ", email=" + avocat.getEmail() + ") affecté au cabinet "
+                        + dossier.getCabinet().getNomCabinet());
         return reponse(dossier);
     }
 
@@ -238,9 +246,12 @@ public class DossierService {
         if (agent.getRole() != RoleUtilisateur.AGENT_RECOUVREMENT || !agent.isActif()) {
             throw new BusinessException("Le dossier doit être confié à un agent de recouvrement actif");
         }
+        Utilisateur ancienAgent = dossier.getAgent();
         dossier.setAgent(agent);
         auditService.enregistrer(responsable, "AFFECTATION_AGENT", "Dossier", id,
-                dossier.getNumeroDossier() + " confié à " + agent.getNom());
+                dossier.getNumeroDossier() + ": agent "
+                        + (ancienAgent == null ? "aucun" : ancienAgent.getNom() + " (id=" + ancienAgent.getId() + ")")
+                        + " -> " + agent.getNom() + " (id=" + agent.getId() + ", email=" + agent.getEmail() + ")");
         return reponse(dossier);
     }
 
@@ -264,8 +275,10 @@ public class DossierService {
         garantie.setDescription(requete.description() == null || requete.description().isBlank()
                 ? null : requete.description().trim());
         garantieRepository.save(garantie);
-        auditService.enregistrer(agent, "AJOUT_GARANTIE", "Dossier", dossierId,
-                dossier.getNumeroDossier() + " – " + requete.type() + " – " + Formats.montant(requete.valeurEstimee()));
+        auditService.enregistrer(agent, "AJOUT_GARANTIE", "Garantie", garantie.getId(),
+                dossier.getNumeroDossier() + ": garantie " + garantie.getType() + ", valeur estimée "
+                        + Formats.montant(garantie.getValeurEstimee()) + ", description "
+                        + (garantie.getDescription() == null ? "aucune" : garantie.getDescription()));
         return GarantieResponse.from(garantie);
     }
 
@@ -278,16 +291,17 @@ public class DossierService {
                 .filter(g -> g.getDossier().getId().equals(dossierId))
                 .orElseThrow(() -> new NotFoundException("Garantie introuvable"));
         garantieRepository.delete(garantie);
-        auditService.enregistrer(agent, "SUPPRESSION_GARANTIE", "Dossier", dossierId,
-                dossier.getNumeroDossier() + " – " + garantie.getType() + " – "
-                        + Formats.montant(garantie.getValeurEstimee()));
+        auditService.enregistrer(agent, "SUPPRESSION_GARANTIE", "Garantie", garantieId,
+                dossier.getNumeroDossier() + ": garantie " + garantie.getType() + ", valeur estimée "
+                        + Formats.montant(garantie.getValeurEstimee()) + ", description "
+                        + (garantie.getDescription() == null ? "aucune" : garantie.getDescription()) + " supprimée");
     }
 
     /**
      * Règle validée : montant restant = montant initial + frais à la charge du client − paiements validés.
      * Il est toujours recalculé, jamais saisi à la main.
      */
-    public void recalculerMontantRestant(Dossier dossier) {
+    void recalculerMontantRestant(Dossier dossier) {
         BigDecimal frais = Optional.ofNullable(fraisRepository.totalFraisClient(dossier.getId())).orElse(BigDecimal.ZERO);
         BigDecimal paiements = Optional.ofNullable(
                 paiementRepository.totalPaiements(dossier.getId(), StatutPaiement.VALIDE)).orElse(BigDecimal.ZERO);

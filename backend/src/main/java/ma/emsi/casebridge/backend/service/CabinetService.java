@@ -45,7 +45,8 @@ public class CabinetService {
         cabinet.setNomCabinet(nom);
         cabinet.setVille(requete.ville().trim());
         cabinetRepository.save(cabinet);
-        auditService.enregistrer(admin, "CREATION_CABINET", "CabinetAvocat", cabinet.getId(), nom);
+        auditService.enregistrer(admin, "CREATION_CABINET", "CabinetAvocat", cabinet.getId(),
+                "Création du cabinet " + nom + " à " + cabinet.getVille());
         return versReponse(cabinet);
     }
 
@@ -53,13 +54,17 @@ public class CabinetService {
     public CabinetResponse modifier(Long id, CabinetRequest requete) {
         Utilisateur admin = utilisateurCourant.get();
         CabinetAvocat cabinet = trouver(id);
+        String ancienNom = cabinet.getNomCabinet();
+        String ancienneVille = cabinet.getVille();
         String nom = requete.nomCabinet().trim();
         if (cabinetRepository.existsByNomCabinetIgnoreCaseAndIdNot(nom, id)) {
             throw new ConflictException("Un autre cabinet porte déjà ce nom");
         }
         cabinet.setNomCabinet(nom);
         cabinet.setVille(requete.ville().trim());
-        auditService.enregistrer(admin, "MODIFICATION_CABINET", "CabinetAvocat", id, nom);
+        auditService.enregistrer(admin, "MODIFICATION_CABINET", "CabinetAvocat", id,
+                "Cabinet " + id + " modifié: nom '" + ancienNom + "' -> '" + cabinet.getNomCabinet()
+                        + "', ville '" + ancienneVille + "' -> '" + cabinet.getVille() + "'");
         return versReponse(cabinet);
     }
 
@@ -72,7 +77,8 @@ public class CabinetService {
             throw new ConflictException("Impossible de supprimer ce cabinet : des avocats ou des dossiers y sont rattachés");
         }
         cabinetRepository.delete(cabinet);
-        auditService.enregistrer(admin, "SUPPRESSION_CABINET", "CabinetAvocat", id, cabinet.getNomCabinet());
+        auditService.enregistrer(admin, "SUPPRESSION_CABINET", "CabinetAvocat", id,
+                "Suppression du cabinet " + cabinet.getNomCabinet() + " à " + cabinet.getVille());
     }
 
     private CabinetAvocat trouver(Long id) {

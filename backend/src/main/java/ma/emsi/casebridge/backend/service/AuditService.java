@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Traçabilité : chaque action sensible est horodatée avec son auteur (exigence non fonctionnelle, US-02).
@@ -23,15 +24,31 @@ public class AuditService {
 
     @Transactional
     public void enregistrer(Utilisateur auteur, String action, String entite, Long entiteId, String details) {
+        Objects.requireNonNull(auteur, "L'auteur de l'audit est obligatoire");
+        Objects.requireNonNull(auteur.getId(), "L'identifiant de l'auteur est obligatoire");
+        Objects.requireNonNull(auteur.getNom(), "Le nom de l'auteur est obligatoire");
+        Objects.requireNonNull(auteur.getEmail(), "L'email de l'auteur est obligatoire");
+        Objects.requireNonNull(auteur.getRole(), "Le rôle de l'auteur est obligatoire");
+        Objects.requireNonNull(action, "L'action d'audit est obligatoire");
+        Objects.requireNonNull(entite, "L'entité ciblée par l'audit est obligatoire");
+        Objects.requireNonNull(entiteId, "L'identifiant de l'entité auditée est obligatoire");
+        Objects.requireNonNull(details, "Les détails de l'audit sont obligatoires");
+
+        String detailsComplets = "Auteur: " + auteur.getNom() + " (id=" + auteur.getId()
+                + ", email=" + auteur.getEmail() + ", rôle=" + auteur.getRole() + ") | " + details;
+        if (detailsComplets.length() > LONGUEUR_MAX_DETAILS) {
+            detailsComplets = detailsComplets.substring(0, LONGUEUR_MAX_DETAILS);
+        }
+
         JournalAudit ligne = new JournalAudit();
         ligne.setUtilisateur(auteur);
         ligne.setAction(action);
         ligne.setEntite(entite);
         ligne.setEntiteId(entiteId);
-        if (details != null && details.length() > LONGUEUR_MAX_DETAILS) {
-            details = details.substring(0, LONGUEUR_MAX_DETAILS);
-        }
-        ligne.setDetails(details);
+        ligne.setDetails(detailsComplets);
+        ligne.setNomAuteur(auteur.getNom());
+        ligne.setEmailAuteur(auteur.getEmail());
+        ligne.setRoleAuteur(auteur.getRole());
         journalAuditRepository.save(ligne);
     }
 

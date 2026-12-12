@@ -59,7 +59,8 @@ public class ClientService {
         client.setType(requete.type());
         clientRepository.save(client);
         auditService.enregistrer(agent, "CREATION_CLIENT", "Client", client.getId(),
-                client.getNomRaisonSociale() + " (" + identifiant + ")");
+                "Client créé: " + client.getNomRaisonSociale() + ", type " + client.getType()
+                        + ", identifiant " + masquer(identifiant));
         return versReponse(client);
     }
 
@@ -71,11 +72,16 @@ public class ClientService {
         if (clientRepository.existsByCinOuICEAndIdNot(identifiant, id)) {
             throw new ConflictException("Un autre client a déjà ce " + libelleIdentifiant(requete.type()));
         }
+        String ancienNom = client.getNomRaisonSociale();
+        String ancienIdentifiant = client.getCinOuICE();
+        TypeClient ancienType = client.getType();
         client.setNomRaisonSociale(requete.nomRaisonSociale().trim());
         client.setCinOuICE(identifiant);
         client.setType(requete.type());
         auditService.enregistrer(agent, "MODIFICATION_CLIENT", "Client", id,
-                client.getNomRaisonSociale() + " (" + identifiant + ")");
+                "Client " + id + " modifié: nom '" + ancienNom + "' -> '" + client.getNomRaisonSociale()
+                        + "', type " + ancienType + " -> " + client.getType()
+                        + ", identifiant " + masquer(ancienIdentifiant) + " -> " + masquer(identifiant));
         return versReponse(client);
     }
 
@@ -97,6 +103,11 @@ public class ClientService {
 
     private static String libelleIdentifiant(TypeClient type) {
         return type == TypeClient.PERSONNE_MORALE ? "ICE" : "CIN";
+    }
+
+    private static String masquer(String identifiant) {
+        return "*".repeat(Math.max(0, identifiant.length() - 4))
+                + identifiant.substring(Math.max(0, identifiant.length() - 4));
     }
 
     private ClientResponse versReponse(Client client) {

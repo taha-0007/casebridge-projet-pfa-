@@ -37,7 +37,8 @@ public class AuthService {
         if (!utilisateur.isActif()) {
             throw new ForbiddenException("Ce compte est désactivé. Contactez l'administrateur.");
         }
-        auditService.enregistrer(utilisateur, "CONNEXION", "Utilisateur", utilisateur.getId(), null);
+        auditService.enregistrer(utilisateur, "CONNEXION", "Utilisateur", utilisateur.getId(),
+                "Connexion de l'utilisateur " + utilisateur.getEmail());
         return new LoginResponse(jwtService.genererToken(utilisateur), UtilisateurResponse.from(utilisateur));
     }
 }

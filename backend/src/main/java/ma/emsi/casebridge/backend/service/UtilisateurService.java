@@ -63,7 +63,9 @@ public class UtilisateurService {
         utilisateur.setMotDePasse(passwordEncoder.encode(requete.motDePasse()));
         utilisateurRepository.save(utilisateur);
         auditService.enregistrer(admin, "CREATION_UTILISATEUR", "Utilisateur", utilisateur.getId(),
-                email + " (" + requete.role() + ")");
+                "Création de l'utilisateur " + utilisateur.getNom() + " <" + email + "> avec le rôle "
+                        + requete.role() + ", cabinet "
+                        + (utilisateur.getCabinet() == null ? "aucun" : utilisateur.getCabinet().getNomCabinet()));
         return UtilisateurResponse.from(utilisateur);
     }
 
@@ -71,6 +73,11 @@ public class UtilisateurService {
     public UtilisateurResponse modifier(Long id, UtilisateurRequest requete) {
         Utilisateur admin = utilisateurCourant.get();
         Utilisateur utilisateur = trouver(id);
+        String ancienNom = utilisateur.getNom();
+        String ancienEmail = utilisateur.getEmail();
+        RoleUtilisateur ancienRole = utilisateur.getRole();
+        String ancienCabinet = utilisateur.getCabinet() == null
+                ? null : utilisateur.getCabinet().getNomCabinet();
         String email = normaliserEmail(requete.email());
         if (utilisateurRepository.existsByEmailAndIdNot(email, id)) {
             throw new ConflictException("Un autre compte utilise déjà cet email");
@@ -87,7 +94,12 @@ public class UtilisateurService {
             utilisateur.setMotDePasse(passwordEncoder.encode(requete.motDePasse()));
         }
         auditService.enregistrer(admin, "MODIFICATION_UTILISATEUR", "Utilisateur", id,
-                email + " (" + requete.role() + ")" + (nouveauMotDePasse ? " – mot de passe réinitialisé" : ""));
+                "Utilisateur " + id + " modifié: nom '" + ancienNom + "' -> '" + utilisateur.getNom()
+                        + "', email '" + ancienEmail + "' -> '" + email + "', rôle " + ancienRole
+                        + " -> " + requete.role() + ", cabinet "
+                        + (ancienCabinet == null ? "aucun" : ancienCabinet) + " -> "
+                        + (utilisateur.getCabinet() == null ? "aucun" : utilisateur.getCabinet().getNomCabinet())
+                        + (nouveauMotDePasse ? ", mot de passe réinitialisé" : ", mot de passe inchangé"));
         return UtilisateurResponse.from(utilisateur);
     }
 
@@ -98,9 +110,11 @@ public class UtilisateurService {
         if (utilisateur.getId().equals(admin.getId()) && !actif) {
             throw new BusinessException("Vous ne pouvez pas désactiver votre propre compte");
         }
+        boolean ancienActif = utilisateur.isActif();
         utilisateur.setActif(actif);
         auditService.enregistrer(admin, actif ? "ACTIVATION_UTILISATEUR" : "DESACTIVATION_UTILISATEUR",
-                "Utilisateur", id, utilisateur.getEmail());
+                "Utilisateur", id, "Utilisateur " + id + " (" + utilisateur.getEmail() + "): actif "
+                        + ancienActif + " -> " + actif);
         return UtilisateurResponse.from(utilisateur);
     }
 

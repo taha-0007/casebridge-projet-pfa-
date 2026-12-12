@@ -84,21 +84,29 @@ public class ProcedureService {
         action.setTypeAction(requete.typeAction());
         action.setCommentaire(requete.commentaire().trim());
         action = actionRepository.save(action);
-        BigDecimal fraisHuissier = null;
+        StatutDossier ancienStatut = dossier.getStatut();
+        BigDecimal ancienMontantRestant = dossier.getMontantRestant();
+        Frais fraisHuissier = null;
         if (requete.typeAction() == TypeAction.RELANCE_HUISSIER) {
-            fraisHuissier = parametreService.reglesProcedure().fraisHuissier();
-            ajouterFrais(dossier, TypeFrais.HUISSIER, fraisHuissier, true);
+            BigDecimal montantFrais = parametreService.reglesProcedure().fraisHuissier();
+            fraisHuissier = ajouterFrais(dossier, TypeFrais.HUISSIER, montantFrais, true);
             dossierService.recalculerMontantRestant(dossier);
         }
         if (requete.typeAction() == TypeAction.ACTION_JUSTICE) {
             dossier.setStatut(StatutDossier.CONTENTIEUX_JUSTICE);
         }
         String details = dossier.getNumeroDossier() + " – " + requete.typeAction() + " – "
-                + requete.commentaire().trim();
-        if (fraisHuissier != null) {
-            details += " – frais huissier " + Formats.montant(fraisHuissier);
+                + "action " + action.getId() + ", commentaire: " + requete.commentaire().trim();
+        if (requete.typeAction() == TypeAction.ACTION_JUSTICE) {
+            details += " – statut " + ancienStatut + " -> " + dossier.getStatut();
         }
-        auditService.enregistrer(avocat, "AJOUT_ACTION_PROCEDURE", "Dossier", dossierId,
+        if (fraisHuissier != null) {
+            details += " – frais HUISSIER " + fraisHuissier.getId() + " de "
+                    + Formats.montant(fraisHuissier.getMontant()) + ", solde "
+                    + Formats.montant(ancienMontantRestant) + " -> "
+                    + Formats.montant(dossier.getMontantRestant());
+        }
+        auditService.enregistrer(avocat, "AJOUT_ACTION_PROCEDURE", "ActionProcedure", action.getId(),
                 details);
         return ActionProcedureResponse.from(action);
     }
@@ -123,7 +131,7 @@ public class ProcedureService {
         action.setTypeAction(TypeAction.NOTE_AGENT);
         action.setCommentaire(note);
         action = actionRepository.save(action);
-        auditService.enregistrer(agent, "AJOUT_NOTE_AGENT", "Dossier", dossierId,
+        auditService.enregistrer(agent, "AJOUT_NOTE_AGENT", "ActionProcedure", action.getId(),
                 dossier.getNumeroDossier() + " – " + note);
         return ActionProcedureResponse.from(action);
     }
@@ -146,6 +154,7 @@ public class ProcedureService {
             throw new ForbiddenException("Seul l'Agent ou l'Avocat peut ajouter un frais au dossier");
         }
         Dossier dossier = dossierService.dossierModifiable(dossierId, auteur);
+        BigDecimal ancienMontantRestant = dossier.getMontantRestant();
         Frais frais = new Frais();
         frais.setDossier(dossier);
         frais.setTypeFrais(requete.typeFrais());
@@ -153,10 +162,12 @@ public class ProcedureService {
         frais.setChargeClient(requete.chargeClient());
         fraisRepository.save(frais);
         dossierService.recalculerMontantRestant(dossier);
-        auditService.enregistrer(auteur, "AJOUT_FRAIS_MANUEL", "Dossier", dossierId,
-                dossier.getNumeroDossier() + " – " + requete.typeFrais() + " – "
-                        + Formats.montant(requete.montant()) + " – "
-                        + (requete.chargeClient() ? "à la charge du client" : "à la charge de la banque"));
+        auditService.enregistrer(auteur, "AJOUT_FRAIS_MANUEL", "Frais", frais.getId(),
+                dossier.getNumeroDossier() + ": frais " + frais.getId() + " de type " + requete.typeFrais()
+                        + ", montant " + Formats.montant(requete.montant()) + ", "
+                        + (requete.chargeClient() ? "à la charge du client" : "à la charge de la banque")
+                        + ", solde " + Formats.montant(ancienMontantRestant) + " -> "
+                        + Formats.montant(dossier.getMontantRestant()));
         return FraisResponse.from(frais);
     }
 
@@ -215,6 +226,8 @@ public class ProcedureService {
         TypeFrais typeFrais = typeRelanceAttendu == TypeAction.RELANCE_1
                 ? TypeFrais.LETTRE_SIMPLE
                 : TypeFrais.LETTRE_AR;
+        StatutDossier ancienStatut = dossier.getStatut();
+        BigDecimal ancienMontantRestant = dossier.getMontantRestant();
         Frais fraisRelance = fraisRepository.findByDossierIdOrderByDateFraisDesc(dossierId).stream()
                 .filter(f -> f.getTypeFrais() == typeFrais && f.isChargeClient())
                 .findFirst()
@@ -224,8 +237,13 @@ public class ProcedureService {
         fraisRepository.delete(fraisRelance);
         dossier.setStatut(StatutDossier.AMIABLE);
         dossierService.recalculerMontantRestant(dossier);
-        auditService.enregistrer(agent, "ANNULATION_RELANCE", "Dossier", dossierId,
-                dossier.getNumeroDossier() + " – " + typeRelanceAttendu + " annulée dans les 24 heures");
+        auditService.enregistrer(agent, "ANNULATION_RELANCE", "ActionProcedure", derniereAction.getId(),
+                dossier.getNumeroDossier() + ": action " + derniereAction.getId() + " (" + typeRelanceAttendu
+                        + ") et frais " + fraisRelance.getId() + " (" + fraisRelance.getTypeFrais() + ", "
+                        + Formats.montant(fraisRelance.getMontant()) + ") supprimés dans les 24 heures; statut "
+                        + ancienStatut + " -> " + dossier.getStatut() + ", solde "
+                        + Formats.montant(ancienMontantRestant) + " -> "
+                        + Formats.montant(dossier.getMontantRestant()));
         return dossierService.reponse(dossier);
     }
 
@@ -260,14 +278,20 @@ public class ProcedureService {
             throw new BusinessException("La relance " + relance.numero() + " n'est possible qu'à partir du "
                     + Formats.date(relance.dateLimite()) + " (échéance + " + relance.delai() + " jours)");
         }
-        enregistrerAction(dossier, relance.typeAction(), agent,
+        StatutDossier ancienStatut = dossier.getStatut();
+        BigDecimal ancienMontantRestant = dossier.getMontantRestant();
+        ActionProcedure action = enregistrerAction(dossier, relance.typeAction(), agent,
                 "Relance " + relance.numero() + " envoyée par " + relance.moyen());
-        ajouterFrais(dossier, relance.typeFrais(), relance.frais(), true);
+        Frais frais = ajouterFrais(dossier, relance.typeFrais(), relance.frais(), true);
         dossier.setStatut(relance.nouveauStatut());
         dossierService.recalculerMontantRestant(dossier);
         auditService.enregistrer(agent, "RELANCE_DOSSIER", "Dossier", dossierId,
-                dossier.getNumeroDossier() + " – relance " + relance.numero() + " par " + relance.moyen()
-                        + " – frais " + Formats.montant(relance.frais()));
+                dossier.getNumeroDossier() + ": relance " + relance.numero() + " (" + relance.moyen()
+                        + "), action " + action.getId() + ", frais " + frais.getId() + " de type "
+                        + frais.getTypeFrais() + " (" + Formats.montant(relance.frais())
+                        + ", à la charge du client), statut " + ancienStatut + " -> " + dossier.getStatut()
+                        + ", solde " + Formats.montant(ancienMontantRestant) + " -> "
+                        + Formats.montant(dossier.getMontantRestant()));
         return dossierService.reponse(dossier);
     }
 
@@ -306,6 +330,8 @@ public class ProcedureService {
         if (fraisRepository.existsByDossierIdAndTypeFrais(dossierId, TypeFrais.HONORAIRES_AVOCAT)) {
             throw new BusinessException("Les honoraires de ce dossier ont déjà été créés");
         }
+        StatutDossier ancienStatut = dossier.getStatut();
+        BigDecimal ancienMontantRestant = dossier.getMontantRestant();
         CabinetAvocat cabinet = cabinetRepository.findById(requete.cabinetId())
                 .orElseThrow(() -> new NotFoundException("Cabinet d'avocats introuvable"));
         BigDecimal honoraires = parametreService.reglesProcedure().honoraires(dossier);
@@ -313,17 +339,21 @@ public class ProcedureService {
         dossier.setCabinet(cabinet);
         dossier.setStatut(StatutDossier.CONTENTIEUX_CABINET);
         dossier.setJustificationTransfert(justification);
-        enregistrerAction(dossier, TypeAction.TRANSFERT_CABINET, responsable,
+        ActionProcedure action = enregistrerAction(dossier, TypeAction.TRANSFERT_CABINET, responsable,
                 "Transfert au cabinet : " + cabinet.getNomCabinet()
                         + (justification != null && !justification.isBlank()
                         ? " – justification : " + justification : ""));
-        ajouterFrais(dossier, TypeFrais.HONORAIRES_AVOCAT, honoraires, false);
+        Frais frais = ajouterFrais(dossier, TypeFrais.HONORAIRES_AVOCAT, honoraires, false);
         dossierService.recalculerMontantRestant(dossier);
         auditService.enregistrer(responsable, "TRANSFERT_CABINET", "Dossier", dossierId,
-                dossier.getNumeroDossier() + " transféré à : " + cabinet.getNomCabinet()
-                        + " – honoraires " + Formats.montant(honoraires) + " à la charge de la banque"
+                dossier.getNumeroDossier() + ": transfert du statut " + ancienStatut + " à "
+                        + dossier.getStatut() + ", cabinet " + cabinet.getNomCabinet() + " (id="
+                        + cabinet.getId() + "), action " + action.getId() + ", frais " + frais.getId()
+                        + " HONORAIRES_AVOCAT de " + Formats.montant(honoraires)
+                        + " à la charge de la banque, solde " + Formats.montant(ancienMontantRestant)
+                        + " -> " + Formats.montant(dossier.getMontantRestant())
                         + (justification != null && !justification.isBlank()
-                        ? " – justification : " + justification : ""));
+                        ? ", justification: " + justification : ""));
         return dossierService.reponse(dossier);
     }
 
@@ -333,22 +363,22 @@ public class ProcedureService {
         return transfererAuCabinet(dossierId, requete);
     }
 
-    private void enregistrerAction(Dossier dossier, TypeAction type, Utilisateur auteur, String commentaire) {
+    private ActionProcedure enregistrerAction(Dossier dossier, TypeAction type, Utilisateur auteur, String commentaire) {
         ActionProcedure action = new ActionProcedure();
         action.setDossier(dossier);
         action.setTypeAction(type);
         action.setAuteur(auteur);
         action.setCommentaire(commentaire);
-        actionRepository.save(action);
+        return actionRepository.save(action);
     }
 
-    private void ajouterFrais(Dossier dossier, TypeFrais type, BigDecimal montant, boolean chargeClient) {
+    private Frais ajouterFrais(Dossier dossier, TypeFrais type, BigDecimal montant, boolean chargeClient) {
         Frais frais = new Frais();
         frais.setDossier(dossier);
         frais.setTypeFrais(type);
         frais.setMontant(montant);
         frais.setChargeClient(chargeClient);
-        fraisRepository.save(frais);
+        return fraisRepository.save(frais);
     }
 
     /** Caractéristiques de la relance à déclencher (1 ou 2). */
